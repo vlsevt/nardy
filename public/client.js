@@ -6,11 +6,15 @@
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
   // Наборы фишек. base — материал ободка и шашек в лотке; sound — свой звук хода (иначе стук);
-  // doubles — 6 звуков для дублей 1-1 … 6-6 (играют при выпадении дубля и на каждый прыжок в этот ход)
+  // roll — свой звук броска кубиков (вместо стука); doubles — 6 звуков для дублей 1-1 … 6-6 (играют при выпадении дубля и на каждый прыжок в этот ход)
   const SKINS = {
     white: { name: 'Белые', base: 'w' },
     black: { name: 'Чёрные', base: 'b' },
-    putin: { name: 'Путин', base: 'b', img: '/skins/putin.png', sound: '/skins/putin.mp3' },
+    putin: {
+      name: 'Путин', base: 'b', img: '/skins/putin.png', sound: '/skins/putin.mp3',
+      roll: '/skins/putin/roll.mp3', // свой звук любого броска кубиков вместо стука
+      doubles: [1, 2, 3, 4, 5, 6].map((n) => `/skins/putin/d${n}.mp3`),
+    },
     trump: {
       name: 'Трамп', base: 'w', img: '/skins/trump.png', sound: '/skins/trump.mp3',
       doubles: [1, 2, 3, 4, 5, 6].map((n) => `/skins/trump/d${n}.mp3`),
@@ -140,6 +144,7 @@
   function loadMoveSounds() {
     for (const k in SKINS) {
       if (SKINS[k].sound) loadSkinSound(SKINS[k].sound);
+      if (SKINS[k].roll) loadSkinSound(SKINS[k].roll);
       for (const u of SKINS[k].doubles || []) if (u) loadSkinSound(u);
     }
   }
@@ -168,6 +173,12 @@
     if (!audio()) return;
     const url = doubleSoundUrl(color) || SKINS[skinOf(color)].sound;
     if (!url || !playUrl(url)) knock();
+  }
+
+  // Звук броска: у набора может быть свой, иначе — стук кубиков
+  function rollSound(color) {
+    const url = SKINS[skinOf(color)].roll;
+    if (!url || !playUrl(url)) rattle();
   }
 
   // Кубики: серия лёгких стуков
@@ -652,7 +663,7 @@
         : (g.startRoll ? g.startRoll[other] : null);
     render({ points: g.points, off: g.off, noDice: true });
     const layer = $('layerFly');
-    rattle();
+    rollSound(L.color);
     const t0 = performance.now(), dur = 750;
     let face = 1, last = 0;
     const spin = (Math.random() < 0.5 ? -1 : 1) * (540 + Math.random() * 360);
@@ -783,10 +794,10 @@
   // Кубики крутятся и подпрыгивают, потом показывают выпавшее
   async function animateRoll(g) {
     render({ points: g.points, off: g.off, noDice: true });
-    rattle();
+    const color = g.rolledBy;
+    rollSound(color);
     const layer = $('layerFly');
     const n = g.dice[0] === g.dice[1] ? 4 : 2;
-    const color = g.rolledBy;
     const t0 = performance.now(), dur = 750;
     let lastSwap = 0;
     let faces = Array.from({ length: n }, () => 1 + Math.floor(Math.random() * 6));
