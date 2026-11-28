@@ -57,7 +57,7 @@
     } catch { return null; }
   }
   // iOS разрешает звук только после первого касания
-  const unlock = () => { const c = audio(); if (c) { const b = c.createBuffer(1, 1, 22050); const s = c.createBufferSource(); s.buffer = b; s.connect(c.destination); s.start(0); } };
+  const unlock = () => { const c = audio(); loadFart(); if (c) { const b = c.createBuffer(1, 1, 22050); const s = c.createBufferSource(); s.buffer = b; s.connect(c.destination); s.start(0); } };
   window.addEventListener('pointerdown', unlock, { once: true });
   window.addEventListener('touchend', unlock, { once: true });
 
@@ -108,13 +108,37 @@
     return buf;
   }
 
-  function fart() {
+  // Записанный звук пука (public/fart.mp3); пока не загрузился — синтез
+  let fartSample = null, fartLoading = false;
+  function loadFart() {
+    const ctx = audio();
+    if (!ctx || fartSample || fartLoading) return;
+    fartLoading = true;
+    fetch('/fart.mp3').then((r) => r.arrayBuffer())
+      .then((ab) => new Promise((res, rej) => ctx.decodeAudioData(ab, res, rej)))
+      .then((buf) => { fartSample = buf; })
+      .catch(() => { fartLoading = false; });
+  }
+
+  // rate — высота: 1 = как в записи, больше — выше
+  function fart(rate = 1) {
     const ctx = audio();
     if (!ctx) return;
+    loadFart();
+    if (fartSample) {
+      const src = ctx.createBufferSource();
+      src.buffer = fartSample;
+      src.playbackRate.value = rate;
+      const g = ctx.createGain();
+      g.gain.value = 0.9;
+      src.connect(g).connect(ctx.destination);
+      src.start(ctx.currentTime + 0.01);
+      return;
+    }
     const t = ctx.currentTime + 0.01;
     const src = ctx.createBufferSource();
     src.buffer = fartBuffer(ctx);
-    src.playbackRate.value = 0.9 + Math.random() * 0.25;
+    src.playbackRate.value = (0.9 + Math.random() * 0.25) * rate;
     const hp = ctx.createBiquadFilter();
     hp.type = 'highpass'; hp.frequency.value = 45;
     const body = ctx.createBiquadFilter(); // «резонанс тела»
@@ -319,7 +343,7 @@
     busy = true;
     const steps = g.lastMove.filter((m) => m.seq > seenMove);
     seenMove = Math.max(seenMove, g.moveSeq);
-    if (steps.length && prevShown) await animateSteps(prevShown, steps, g.rolledBy);
+    if (steps.length && prevShown) await animateSteps(prevShown, steps, g.rolledBy, g.lastMove);
     if (g.rollSeq > seenRoll) {
       seenRoll = g.rollSeq;
       await animateRoll(g);
@@ -354,7 +378,16 @@
     setTimeout(() => grp.remove(), 3800);
   }
 
-  async function animateSteps(from, steps, color) {
+  // Высота звука: длиннее прыжок — выше, и каждый следующий прыжок за ход ещё выше
+  // (дубль 6-6: четыре прыжка звучат всё выше и выше)
+  function hopPitch(st, color, turnMoves) {
+    const a = posOf(color, st.from);
+    const len = st.to === 'off' ? Math.min(6, 25 - a) : posOf(color, st.to) - a;
+    const hop = Math.max(0, turnMoves.findIndex((m) => m.seq === st.seq));
+    return Math.min(2.3, (0.8 + (Math.max(1, len) - 1) * 0.06) * Math.pow(1.15, hop));
+  }
+
+  async function animateSteps(from, steps, color, turnMoves) {
     const pts = from.points.map((p) => ({ ...p }));
     const off = { ...from.off };
     for (const st of steps) {
@@ -369,7 +402,7 @@
       else { pts[st.to].color = color; pts[st.to].count++; }
       render({ points: pts, off });
       // Приземление: звук и маленький взрыв под шашкой
-      fart();
+      fart(hopPitch(st, color, turnMoves));
       boom(b.x, b.y);
       await sleep(140);
     }
