@@ -57,7 +57,7 @@
     } catch { return null; }
   }
   // iOS разрешает звук только после первого касания
-  const unlock = () => { const c = audio(); if (c) { const b = c.createBuffer(1, 1, 22050); const s = c.createBufferSource(); s.buffer = b; s.connect(c.destination); s.start(0); } };
+  const unlock = () => { const c = audio(); if (c) { setTimeout(loadMoveSounds, 0); const b = c.createBuffer(1, 1, 22050); const s = c.createBufferSource(); s.buffer = b; s.connect(c.destination); s.start(0); } };
   window.addEventListener('pointerdown', unlock, { once: true });
   window.addEventListener('touchend', unlock, { once: true });
 
@@ -112,6 +112,34 @@
     rg.gain.exponentialRampToValueAtTime(0.001, t + 0.14);
     res.connect(rf).connect(rg).connect(out);
     res.start(t, Math.random() * 0.1, 0.16);
+  }
+
+  // Звук хода: свой для белых и для чёрных (public/sound-w.mp3, sound-b.mp3), без изменения высоты
+  const moveSounds = { w: null, b: null };
+  let soundsLoading = false;
+  function loadMoveSounds() {
+    const ctx = audio();
+    if (!ctx || soundsLoading) return;
+    soundsLoading = true;
+    for (const c of ['w', 'b']) {
+      fetch(`/sound-${c}.mp3`).then((r) => r.arrayBuffer())
+        .then((ab) => new Promise((res, rej) => ctx.decodeAudioData(ab, res, rej)))
+        .then((buf) => { moveSounds[c] = buf; })
+        .catch(() => { soundsLoading = false; });
+    }
+  }
+  function moveSound(color) {
+    const ctx = audio();
+    if (!ctx) return;
+    loadMoveSounds();
+    const buf = moveSounds[color];
+    if (!buf) return knock();
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    const g = ctx.createGain();
+    g.gain.value = 0.9;
+    src.connect(g).connect(ctx.destination);
+    src.start(ctx.currentTime + 0.01);
   }
 
   // Кубики: серия лёгких стуков
@@ -456,19 +484,23 @@
     lg('offB', [[0, '#050302'], [0.3, '#5a463b'], [0.7, '#2a1d16'], [1, '#050302']], { x1: 0, y1: 0, x2: 0, y2: 1 });
     rg('glowG', [[0, '#9dffb5', 0.55], [0.7, '#6fe08a', 0.25], [1, '#6fe08a', 0]]);
     lg('btnG', [[0, '#f3d48a'], [0.5, '#c9973f'], [1, '#8f6624']], { x1: 0, y1: 0, x2: 0, y2: 1 });
+    // Картинки на шашках: белые — chip-w.png, чёрные — chip-b.png
+    for (const [id, src] of [['faceW', '/chip-w.png'], ['faceB', '/chip-b.png']]) {
+      const pat = el('pattern', { id, width: 1, height: 1, patternContentUnits: 'objectBoundingBox' }, defs);
+      el('image', { href: src, x: 0, y: 0, width: 1, height: 1, preserveAspectRatio: 'xMidYMid slice' }, pat);
+    }
   }
 
   function drawChecker(parent, cx, cy, color, attrs = {}) {
     const g = el('g', attrs, parent);
-    el('circle', { cx: cx + 2.5, cy: cy + 4, r: 23, fill: 'url(#cshadow)' }, g);
     const w = color === 'w';
-    el('circle', { cx, cy, r: 21, fill: `url(#${w ? 'ivory' : 'ebony'})`, stroke: w ? '#8f7a55' : '#000', 'stroke-width': 1.2 }, g);
-    // выточенные кольца
-    el('circle', { cx, cy, r: 16, fill: 'none', stroke: w ? 'rgba(110,85,50,0.35)' : 'rgba(0,0,0,0.6)', 'stroke-width': 1.3 }, g);
-    el('circle', { cx: cx - 0.4, cy: cy - 0.6, r: 14.8, fill: 'none', stroke: w ? 'rgba(255,255,255,0.6)' : 'rgba(255,220,190,0.14)', 'stroke-width': 0.9 }, g);
-    el('circle', { cx, cy, r: 6.5, fill: 'none', stroke: w ? 'rgba(110,85,50,0.25)' : 'rgba(0,0,0,0.5)', 'stroke-width': 1 }, g);
-    // блик
-    el('ellipse', { cx: cx - 7, cy: cy - 9, rx: 8, ry: 4.5, transform: `rotate(-30 ${cx - 7} ${cy - 9})`, fill: 'url(#gloss)', opacity: w ? 0.75 : 0.28 }, g);
+    el('circle', { cx: cx + 2.5, cy: cy + 4, r: 23, fill: 'url(#cshadow)' }, g);
+    // ободок (белые — светлая кость, чёрные — эбен), внутри — картинка
+    el('circle', { cx, cy, r: 21.5, fill: `url(#${w ? 'ivory' : 'ebony'})`, stroke: w ? '#8f7a55' : '#000', 'stroke-width': 1 }, g);
+    el('circle', { cx, cy, r: 18.5, fill: `url(#${w ? 'faceW' : 'faceB'})` }, g);
+    el('circle', { cx, cy, r: 18.5, fill: 'none', stroke: w ? 'rgba(90,70,40,0.6)' : 'rgba(0,0,0,0.85)', 'stroke-width': 1.2 }, g);
+    // лёгкий блик «лака»
+    el('ellipse', { cx: cx - 7, cy: cy - 9, rx: 8, ry: 4.5, transform: `rotate(-30 ${cx - 7} ${cy - 9})`, fill: 'url(#gloss)', opacity: 0.35 }, g);
     return g;
   }
 
@@ -544,7 +576,7 @@
       if (st.to === 'off') off[color]++;
       else { pts[st.to].color = color; pts[st.to].count++; }
       render({ points: pts, off });
-      knock();
+      moveSound(color);
       boom(b.x, b.y);
       await sleep(120);
     }
@@ -717,7 +749,8 @@
           if (selected === null) ring.classList.add('src');
         }
         if (isTop && p.count > 5) {
-          const t = el('text', { x: cx, y: cy + 6, 'text-anchor': 'middle', 'font-size': 16, 'font-weight': 700, 'pointer-events': 'none', fill: p.color === 'w' ? '#3a2a18' : '#f3e6cf' }, ch);
+          el('circle', { cx: cx + 13, cy: cy - 13, r: 10, fill: '#1a120c', stroke: '#c9973f', 'stroke-width': 1.5, 'pointer-events': 'none' }, ch);
+          const t = el('text', { x: cx + 13, y: cy - 8.5, 'text-anchor': 'middle', 'font-size': 12, 'font-weight': 700, 'pointer-events': 'none', fill: '#f6ecd8' }, ch);
           t.textContent = p.count;
         }
       }

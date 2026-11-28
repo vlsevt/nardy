@@ -156,3 +156,6 @@ button.primary:hover:not(:disabled) { background: linear-gradient(180deg, #f6da9
   body.in-game .panel { width: clamp(280px, 22vw, 380px); height: 100%; overflow-y: auto; justify-content: center; }
   body.in-game .chat-log { height: clamp(120px, 22vh, 260px); }
 }
+
+.chip.w { background: center / cover no-repeat url(/chip-w.png); border: 2px solid #e8dcc4; }
+.chip.b { background: center / cover no-repeat url(/chip-b.png); border: 2px solid #1a120c; }
