@@ -5,12 +5,16 @@
   const NAMES_ACC = { w: 'белых', b: 'чёрных' };
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-  // Наборы фишек. base — материал ободка и шашек в лотке; sound — свой звук хода (иначе стук)
+  // Наборы фишек. base — материал ободка и шашек в лотке; sound — свой звук хода (иначе стук);
+  // doubles — 6 звуков для дублей 1-1 … 6-6 (играют при выпадении дубля и на каждый прыжок в этот ход)
   const SKINS = {
     white: { name: 'Белые', base: 'w' },
     black: { name: 'Чёрные', base: 'b' },
     putin: { name: 'Путин', base: 'b', img: '/skins/putin.png', sound: '/skins/putin.mp3' },
-    trump: { name: 'Трамп', base: 'w', img: '/skins/trump.png', sound: '/skins/trump.mp3' },
+    trump: {
+      name: 'Трамп', base: 'w', img: '/skins/trump.png', sound: '/skins/trump.mp3',
+      doubles: [1, 2, 3, 4, 5, 6].map((n) => `/skins/trump/d${n}.mp3`),
+    },
   };
 
   const params = new URLSearchParams(location.search);
@@ -134,22 +138,36 @@
       .catch(() => { delete skinSounds[url]; });
   }
   function loadMoveSounds() {
-    for (const k in SKINS) if (SKINS[k].sound) loadSkinSound(SKINS[k].sound);
+    for (const k in SKINS) {
+      if (SKINS[k].sound) loadSkinSound(SKINS[k].sound);
+      for (const u of SKINS[k].doubles || []) if (u) loadSkinSound(u);
+    }
   }
-  function moveSound(color) {
+  function playUrl(url) {
     const ctx = audio();
-    if (!ctx) return;
-    const url = SKINS[skinOf(color)].sound;
-    if (!url) return knock();
+    if (!ctx) return false;
     loadSkinSound(url);
     const buf = skinSounds[url];
-    if (!buf || buf === 'loading') return knock();
+    if (!buf || buf === 'loading') return false;
     const src = ctx.createBufferSource();
     src.buffer = buf;
     const g = ctx.createGain();
     g.gain.value = 0.9;
     src.connect(g).connect(ctx.destination);
     src.start(ctx.currentTime + 0.01);
+    return true;
+  }
+  // Звук дубля для набора фишек цвета color, если в этот ход выпал дубль и для него есть звук
+  function doubleSoundUrl(color) {
+    const g = state && state.game;
+    const sk = SKINS[skinOf(color)];
+    if (!g || !sk.doubles || g.dice.length !== 2 || g.dice[0] !== g.dice[1]) return null;
+    return sk.doubles[g.dice[0] - 1] || null;
+  }
+  function moveSound(color) {
+    if (!audio()) return;
+    const url = doubleSoundUrl(color) || SKINS[skinOf(color)].sound;
+    if (!url || !playUrl(url)) knock();
   }
 
   // Кубики: серия лёгких стуков
@@ -791,6 +809,8 @@
       }
       requestAnimationFrame(frame);
     });
+    const dbl = doubleSoundUrl(color);
+    if (dbl) playUrl(dbl);
   }
 
   const PIPS = { 1: [[1, 1]], 2: [[0, 0], [2, 2]], 3: [[0, 0], [1, 1], [2, 2]], 4: [[0, 0], [2, 0], [0, 2], [2, 2]], 5: [[0, 0], [2, 0], [1, 1], [0, 2], [2, 2]], 6: [[0, 0], [2, 0], [0, 1], [2, 1], [0, 2], [2, 2]] };
