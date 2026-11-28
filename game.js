@@ -36,8 +36,12 @@ function newGame() {
     startRoll: null, // { w, b } — розыгрыш первого хода
     winner: null,
     mars: false,
-    snapshot: null,
+    history: [], // снимки перед каждым действием — для отмены по шагам
     lastMove: [],
+    moveSeq: 0, // сквозной номер шага (для анимации)
+    rollSeq: 0, // номер броска (для анимации кубиков)
+    rolledBy: null,
+    passed: false, // ход пропущен: не было ни одного возможного хода
   };
 }
 
@@ -199,8 +203,24 @@ function roll(s, color, forced) {
   s.headMoves = 0;
   s.phase = 'move';
   s.lastMove = [];
-  s.snapshot = clonePos(s);
+  s.history = [];
+  s.rollSeq++;
+  s.rolledBy = color;
+  s.passed = false;
+  if (legalSteps(s).length === 0) {
+    s.passed = true;
+    finishTurn(s, color);
+  }
   return null;
+}
+
+// Передать ход сопернику (кубики и последний ход остаются на экране)
+function finishTurn(s, color) {
+  s.firstTurn[color] = false;
+  s.turn = OTHER[color];
+  s.phase = 'roll';
+  s.remaining = [];
+  s.history = [];
 }
 
 function move(s, color, from, to) {
@@ -210,7 +230,8 @@ function move(s, color, from, to) {
   candidates.sort((a, b) => a.die - b.die);
   const n = applyStep(clonePos(s), color, candidates[0]);
   Object.assign(s, n);
-  s.lastMove.push({ from, to });
+  s.moveSeq++;
+  s.lastMove.push({ from, to, seq: s.moveSeq });
   if (s.off[color] === 15) {
     s.winner = color;
     s.mars = s.off[OTHER[color]] === 0;
@@ -252,31 +273,36 @@ function legalTargets(s) {
 // Ход с выбором любой доступной клетки: одиночный шаг или цепочка кубиков
 function moveTo(s, color, from, to) {
   if (s.phase !== 'move' || s.turn !== color) return 'Сейчас не ваш ход';
-  if (legalSteps(s).some((st) => st.from === from && st.to === to)) return move(s, color, from, to);
-  const t = legalTargets(s).find((x) => x.from === from && x.to === to);
-  if (!t) return 'Так ходить нельзя';
-  for (const step of t.path) {
+  let path;
+  if (legalSteps(s).some((st) => st.from === from && st.to === to)) path = [{ from, to }];
+  else {
+    const t = legalTargets(s).find((x) => x.from === from && x.to === to);
+    if (!t) return 'Так ходить нельзя';
+    path = t.path;
+  }
+  s.history.push({ pos: clonePos(s), lastMove: s.lastMove.map((m) => ({ ...m })) });
+  for (const step of path) {
     const err = move(s, color, step.from, step.to);
     if (err) return err;
   }
+  // Все кубики сыграны (или ходить больше некуда) — ход завершается сам
+  if (s.phase === 'move' && legalSteps(s).length === 0) finishTurn(s, color);
   return null;
 }
 
+// Отменить последнее действие (пока ход не завершён)
 function undo(s, color) {
-  if (s.phase !== 'move' || s.turn !== color || !s.snapshot) return 'Нечего отменять';
-  Object.assign(s, clonePos(s.snapshot));
-  s.lastMove = [];
+  if (s.phase !== 'move' || s.turn !== color || !s.history.length) return 'Нечего отменять';
+  const h = s.history.pop();
+  Object.assign(s, clonePos(h.pos));
+  s.lastMove = h.lastMove;
   return null;
 }
 
 function endTurn(s, color) {
   if (s.phase !== 'move' || s.turn !== color) return 'Сейчас не ваш ход';
   if (legalSteps(s).length > 0) return 'Нужно сыграть все возможные кубики';
-  s.firstTurn[color] = false;
-  s.turn = OTHER[color];
-  s.phase = 'roll';
-  s.remaining = [];
-  s.snapshot = null;
+  finishTurn(s, color);
   return null;
 }
 
@@ -293,7 +319,11 @@ function publicState(s) {
     winner: s.winner,
     mars: s.mars,
     lastMove: s.lastMove,
-    canUndo: s.phase === 'move' && s.lastMove.length > 0,
+    canUndo: s.phase === 'move' && s.history.length > 0,
+    moveSeq: s.moveSeq,
+    rollSeq: s.rollSeq,
+    rolledBy: s.rolledBy,
+    passed: s.passed,
     legal: legalSteps(s),
     targets: legalTargets(s).map(({ from, to, dice, path }) => ({ from, to, dice, path })),
   };

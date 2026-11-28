@@ -112,3 +112,30 @@ test('производительность подсказок на дублях'
     const t0 = Date.now(); g.legalTargets(s); assert.ok(Date.now() - t0 < 1500, 'слишком медленно: ' + (Date.now() - t0));
   }
 });
+
+test('после 5 и 3 ход завершается сам, до этого можно отменить шаг', () => {
+  const s = g.newGame();
+  s.turn = 'w'; s.phase = 'roll';
+  g.roll(s, 'w', [5, 3]);
+  assert.equal(g.moveTo(s, 'w', 0, 5), null);
+  assert.equal(s.phase, 'move');
+  assert.equal(g.undo(s, 'w'), null);
+  assert.equal(s.points[0].count, 15);
+  assert.equal(s.remaining.length, 2);
+  assert.equal(g.moveTo(s, 'w', 0, 5), null);
+  assert.equal(g.moveTo(s, 'w', 5, 8), null);
+  assert.equal(s.turn, 'b');
+  assert.equal(s.phase, 'roll');
+  assert.notEqual(g.undo(s, 'w'), null, 'после завершения отменять нельзя');
+});
+
+test('ход на сумму отменяется целиком', () => {
+  const s = g.newGame();
+  s.turn = 'w'; s.phase = 'roll';
+  g.roll(s, 'w', [2, 2]);
+  assert.equal(g.moveTo(s, 'w', 0, 4), null);
+  assert.equal(s.lastMove.length, 2);
+  assert.equal(g.undo(s, 'w'), null);
+  assert.equal(s.points[0].count, 15);
+  assert.equal(s.remaining.length, 4);
+});

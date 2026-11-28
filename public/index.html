@@ -28,39 +28,55 @@
       <input id="codeInput" maxlength="12" placeholder="Код комнаты">
       <button id="joinBtn">Войти</button>
     </div>
-    <button id="installBtn" class="install hidden">📲 Установить как приложение</button>
-    <p id="iosHint" class="muted hint hidden">Чтобы установить на iPhone: нажмите «Поделиться» <b>⎋</b> внизу Safari → «На экран „Домой“».</p>
+    <button class="install installBtn">📲 Скачать на устройство</button>
   </section>
 
   <!-- Игра -->
   <main id="gameView" class="hidden">
+    <div id="rotateHint" class="rotate-hint hidden">📱↻ Поверните телефон горизонтально — доска будет на весь экран <button id="rotateClose">✕</button></div>
     <div class="board-wrap">
-      <svg id="board" viewBox="0 0 736 520" aria-label="Игровая доска"></svg>
+      <svg id="board" viewBox="0 0 736 520" aria-label="Игровая доска">
+        <g id="layerBoard"></g>
+        <g id="layerFx"></g>
+        <g id="layerFly"></g>
+      </svg>
     </div>
-    <aside class="panel">
+    <aside class="panel" id="panel">
       <div class="players">
         <div class="player" id="pw"><span class="chip w"></span><span class="pname"></span><span class="dot"></span><span class="pscore"></span></div>
         <div class="player" id="pb"><span class="chip b"></span><span class="pname"></span><span class="dot"></span><span class="pscore"></span></div>
       </div>
       <div id="status" class="status"></div>
       <div class="buttons">
-        <button id="rollBtn" class="primary">Бросить кости</button>
-        <button id="undoBtn">Отменить</button>
-        <button id="endBtn" class="primary">Завершить ход</button>
-        <button id="rematchBtn" class="primary">Ещё партию</button>
-        <button id="flipBtn" class="wide">⇆ Перевернуть доску</button>
+        <button id="rollBtn" class="primary wide">🎲 Бросить кости</button>
+        <button id="undoBtn" class="wide">↶ Отменить шаг</button>
+        <button id="rematchBtn" class="primary wide">Ещё партию</button>
+        <button id="flipBtn" title="Перевернуть доску">⇆ Доска</button>
+        <button id="soundBtn" title="Звук">🔊 Звук</button>
+        <button id="moreBtn" class="wide more-btn">☰ Ссылка, чат, меню</button>
       </div>
-      <div class="share">
+      <div class="share extra">
         <div class="muted">Ссылка для друга:</div>
         <div class="row"><input id="shareInput" readonly><button id="copyBtn">Копировать</button></div>
         <div class="row"><button id="shareBtn" class="grow hidden">Отправить другу…</button><button id="menuBtn" class="grow">Новая игра</button></div>
+        <button class="install installBtn">📲 Скачать на устройство</button>
       </div>
-      <div class="chat">
+      <div class="chat extra">
         <div id="chatLog" class="chat-log"></div>
         <form id="chatForm" class="row"><input id="chatInput" maxlength="300" placeholder="Сообщение…"><button>➤</button></form>
       </div>
     </aside>
   </main>
+
+  <!-- Инструкция по установке -->
+  <div id="installModal" class="modal hidden">
+    <div class="card">
+      <h2>📲 Установить «Нарды»</h2>
+      <div id="installText"></div>
+      <button id="installClose" class="primary">Понятно</button>
+    </div>
+  </div>
+
   <div id="toast" class="toast"></div>
   <div id="offline" class="offline hidden">Нет соединения с сервером… переподключаемся</div>
 

@@ -3,6 +3,7 @@
   const SVG = 'http://www.w3.org/2000/svg';
   const NAMES = { w: 'белые', b: 'чёрные' };
   const NAMES_ACC = { w: 'белых', b: 'чёрных' };
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
   const params = new URLSearchParams(location.search);
   let code = (params.get('room') || '').toUpperCase();
@@ -11,24 +12,136 @@
   let selected = null; // индекс пункта, откуда ходим
   let socket = null;
 
-  // ---------- Приложение (PWA) ----------
+  // ---------- Установка на устройство (PWA) ----------
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
   const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
+  const ua = navigator.userAgent;
+  const isIOS = /iphone|ipad|ipod/i.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const isAndroid = /android/i.test(ua);
+  const isTouch = navigator.maxTouchPoints > 0;
   let installEvent = null;
-  window.addEventListener('beforeinstallprompt', (e) => {
-    e.preventDefault();
-    installEvent = e;
-    $('installBtn').classList.remove('hidden');
+  window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installEvent = e; });
+  window.addEventListener('appinstalled', () => document.querySelectorAll('.installBtn').forEach((b) => b.classList.add('hidden')));
+  document.querySelectorAll('.installBtn').forEach((b) => {
+    if (standalone) b.classList.add('hidden');
+    b.onclick = async () => {
+      if (installEvent) {
+        installEvent.prompt();
+        await installEvent.userChoice;
+        installEvent = null;
+        return;
+      }
+      let html;
+      if (isIOS) {
+        html = '<ol><li>Откройте этот сайт в <b>Safari</b>.</li><li>Нажмите кнопку <b>«Поделиться»</b> (квадрат со стрелкой вверх) внизу экрана.</li><li>Прокрутите и выберите <b>«На экран „Домой“»</b>.</li><li>Нажмите <b>«Добавить»</b>.</li></ol><p class="muted">Иконка «Нарды» появится на главном экране. Из неё игра открывается на весь экран — особенно удобно горизонтально.</p>';
+      } else if (isAndroid) {
+        html = '<ol><li>Откройте сайт в <b>Chrome</b>.</li><li>Нажмите меню <b>⋮</b> справа вверху.</li><li>Выберите <b>«Установить приложение»</b> или <b>«Добавить на главный экран»</b>.</li></ol>';
+      } else {
+        html = '<ol><li>Откройте сайт в <b>Chrome</b> или <b>Edge</b>.</li><li>Нажмите значок установки <b>⊕</b> справа в адресной строке (или меню <b>⋮</b> → «Установить»).</li></ol><p class="muted">На телефоне откройте ту же ссылку и нажмите эту кнопку там — покажу инструкцию для вашего телефона.</p>';
+      }
+      $('installText').innerHTML = html;
+      $('installModal').classList.remove('hidden');
+    };
   });
-  $('installBtn').onclick = async () => {
-    if (!installEvent) return;
-    installEvent.prompt();
-    await installEvent.userChoice;
-    installEvent = null;
-    $('installBtn').classList.add('hidden');
+  $('installClose').onclick = () => $('installModal').classList.add('hidden');
+
+  // ---------- Звук (синтез прямо в браузере, без файлов) ----------
+  let muted = localStorage.getItem('nardy-mute') === '1';
+  let actx = null;
+  function audio() {
+    if (muted) return null;
+    try {
+      if (!actx) actx = new (window.AudioContext || window.webkitAudioContext)();
+      if (actx.state === 'suspended') actx.resume();
+      return actx;
+    } catch { return null; }
+  }
+  // iOS разрешает звук только после первого касания
+  const unlock = () => { const c = audio(); if (c) { const b = c.createBuffer(1, 1, 22050); const s = c.createBufferSource(); s.buffer = b; s.connect(c.destination); s.start(0); } };
+  window.addEventListener('pointerdown', unlock, { once: true });
+  window.addEventListener('touchend', unlock, { once: true });
+
+  function noiseBuffer(ctx, dur) {
+    const buf = ctx.createBuffer(1, Math.ceil(ctx.sampleRate * dur), ctx.sampleRate);
+    const d = buf.getChannelData(0);
+    for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+    return buf;
+  }
+
+  function fart() {
+    const ctx = audio();
+    if (!ctx) return;
+    const t = ctx.currentTime + 0.01;
+    const dur = 0.25 + Math.random() * 0.35;
+    const base = 65 + Math.random() * 70;
+
+    const osc = ctx.createOscillator();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(base * (1.2 + Math.random() * 0.5), t);
+    osc.frequency.exponentialRampToValueAtTime(base * 0.75, t + dur);
+
+    // «дребезг» — быстрая модуляция громкости
+    const flutter = ctx.createGain();
+    flutter.gain.value = 0.55;
+    const lfo = ctx.createOscillator();
+    lfo.type = 'square';
+    lfo.frequency.setValueAtTime(16 + Math.random() * 20, t);
+    lfo.frequency.linearRampToValueAtTime(10 + Math.random() * 10, t + dur);
+    const lfoAmt = ctx.createGain();
+    lfoAmt.gain.value = 0.45;
+    lfo.connect(lfoAmt).connect(flutter.gain);
+
+    const noise = ctx.createBufferSource();
+    noise.buffer = noiseBuffer(ctx, dur);
+    const noiseGain = ctx.createGain();
+    noiseGain.gain.value = 0.35;
+
+    const filt = ctx.createBiquadFilter();
+    filt.type = 'lowpass';
+    filt.frequency.setValueAtTime(700 + Math.random() * 500, t);
+    filt.frequency.exponentialRampToValueAtTime(300, t + dur);
+    filt.Q.value = 5;
+
+    const amp = ctx.createGain();
+    amp.gain.setValueAtTime(0.0001, t);
+    amp.gain.exponentialRampToValueAtTime(0.7, t + 0.02);
+    amp.gain.setValueAtTime(0.7, t + dur * 0.55);
+    amp.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+
+    osc.connect(filt);
+    noise.connect(noiseGain).connect(filt);
+    filt.connect(flutter).connect(amp).connect(ctx.destination);
+    [osc, lfo, noise].forEach((n) => { n.start(t); n.stop(t + dur + 0.05); });
+  }
+
+  // Стук кубиков
+  function rattle() {
+    const ctx = audio();
+    if (!ctx) return;
+    for (let i = 0; i < 6; i++) {
+      const t = ctx.currentTime + i * 0.08 + Math.random() * 0.03;
+      const src = ctx.createBufferSource();
+      src.buffer = noiseBuffer(ctx, 0.04);
+      const f = ctx.createBiquadFilter();
+      f.type = 'bandpass';
+      f.frequency.value = 1800 + Math.random() * 1500;
+      f.Q.value = 3;
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.5, t);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.04);
+      src.connect(f).connect(g).connect(ctx.destination);
+      src.start(t);
+    }
+  }
+
+  function updateSoundBtn() { $('soundBtn').textContent = muted ? '🔇 Звук' : '🔊 Звук'; }
+  $('soundBtn').onclick = () => {
+    muted = !muted;
+    localStorage.setItem('nardy-mute', muted ? '1' : '0');
+    updateSoundBtn();
+    if (!muted) fart();
   };
-  const isIOS = /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-  if (isIOS && !standalone) $('iosHint').classList.remove('hidden');
+  updateSoundBtn();
 
   // ---------- Лобби ----------
   $('nameInput').value = localStorage.getItem('nardy-name') || '';
@@ -70,12 +183,16 @@
   $('copyBtn').onclick = () => {
     navigator.clipboard?.writeText($('shareInput').value).then(() => toast('Скопировано', true), () => $('shareInput').select());
   };
-
   $('menuBtn').onclick = () => { location.href = '/'; };
+  $('moreBtn').onclick = () => $('panel').classList.toggle('more');
   if (navigator.share) {
     $('shareBtn').classList.remove('hidden');
     $('shareBtn').onclick = () => navigator.share({ title: 'Длинные нарды', text: 'Сыграем в нарды?', url: $('shareInput').value }).catch(() => {});
   }
+  // Подсказка повернуть телефон
+  const portraitPhone = () => isTouch && matchMedia('(orientation: portrait) and (max-width: 600px)').matches;
+  if (portraitPhone() && localStorage.getItem('nardy-rotate-hint') !== '0') $('rotateHint').classList.remove('hidden');
+  $('rotateClose').onclick = () => { $('rotateHint').classList.add('hidden'); localStorage.setItem('nardy-rotate-hint', '0'); };
 
   socket = io();
   socket.on('disconnect', () => $('offline').classList.remove('hidden'));
@@ -94,9 +211,9 @@
   socket.on('fail', (m) => toast(m));
   socket.on('chat', addChat);
 
-  $('rollBtn').onclick = () => socket.emit('roll');
+  const roll = () => { unlock(); socket.emit('roll'); };
+  $('rollBtn').onclick = roll;
   $('undoBtn').onclick = () => socket.emit('undo');
-  $('endBtn').onclick = () => socket.emit('endTurn');
   $('rematchBtn').onclick = () => socket.emit('rematch');
   $('chatForm').onsubmit = (e) => {
     e.preventDefault();
@@ -128,32 +245,29 @@
   const view = () => myColor || 'w';
   const posOf = (color, idx) => (color === 'w' ? idx + 1 : ((idx + 12) % 24) + 1);
   let flipped = localStorage.getItem('nardy-flip') === '1';
-  const BW = 670; // ширина самой доски, рядом лоток 56px
-  const boardX = () => (flipped ? 66 : 0); // доска справа от лотка, если перевёрнута
+  const BW = 670;
+  const boardX = () => (flipped ? 66 : 0);
   const trayX = () => (flipped ? 0 : 680);
   const colX = (c) => boardX() + 20 + c * 50 + (c >= 6 ? 30 : 0);
+  const diceCenter = () => boardX() + (flipped ? 185 : 485);
 
   $('flipBtn').onclick = () => {
     flipped = !flipped;
     localStorage.setItem('nardy-flip', flipped ? '1' : '0');
-    if (state) render();
+    if (state && !busy) render();
   };
 
-  // Пункт → место на экране. Свой путь: верх справа налево, затем низ слева направо, дом — справа внизу.
-  // В перевёрнутом виде всё зеркально: дом слева внизу.
   function slot(idx) {
     const q = posOf(view(), idx);
-    let s = q <= 12 ? { top: true, c: 12 - q } : { top: false, c: q - 13 };
+    const s = q <= 12 ? { top: true, c: 12 - q } : { top: false, c: q - 13 };
     if (flipped) s.c = 11 - s.c;
     return s;
   }
-  // Центр k-й шашки (с нуля) на пункте
   function checkerXY(idx, k) {
     const { top, c } = slot(idx);
     const kk = Math.min(k, 4);
     return { x: colX(c) + 25, y: top ? 14 + 23 + kk * 44 : 506 - 23 - kk * 44 };
   }
-  // Место очередной выброшенной шашки в лотке
   function trayXY(color, k) {
     const top = color !== view();
     return { x: trayX() + 28, y: top ? 14 + k * 15 + 6 : 506 - 12 - k * 15 + 6 };
@@ -168,74 +282,168 @@
 
   function myTurn() { return state && myColor && state.game.turn === myColor; }
 
-  // ---------- Анимация ----------
-  let animating = false;
-  let queued = null;
-  let shown = null; // что сейчас нарисовано: { points, off }
+  // ---------- Очередь обновлений и анимации ----------
+  let chain = Promise.resolve();
+  let busy = false;
+  let shown = null; // нарисованная позиция { points, off }
+  let seenMove = null, seenRoll = null;
 
   function onState(s) {
-    const prev = state;
+    chain = chain.then(() => handle(s)).catch((e) => { console.error(e); busy = false; render(); });
+  }
+
+  async function handle(s) {
+    const prevShown = shown;
     state = s;
     selected = null;
-    if (animating) { queued = true; return; }
-    const steps = newSteps(prev, s);
-    if (steps.length && shown) animate(steps);
-    else { shown = null; render(); }
+    const g = s.game;
+    if (seenMove === null) {
+      seenMove = g.moveSeq; seenRoll = g.rollSeq;
+      render();
+      return;
+    }
+    busy = true;
+    const steps = g.lastMove.filter((m) => m.seq > seenMove);
+    seenMove = Math.max(seenMove, g.moveSeq);
+    if (steps.length && prevShown) await animateSteps(prevShown, steps, g.rolledBy);
+    if (g.rollSeq > seenRoll) {
+      seenRoll = g.rollSeq;
+      await animateRoll(g);
+    }
+    busy = false;
+    render();
+    if (g.passed && g.rollSeq === seenRoll && g.phase === 'roll' && g.rolledBy === myColor && !g.lastMove.length) {
+      toast('Нет возможных ходов — ход переходит сопернику');
+    }
   }
 
-  // Новые шаги текущего хода, которых ещё не было на экране
-  function newSteps(prev, s) {
-    if (!prev) return [];
-    const a = prev.game.lastMove, b = s.game.lastMove;
-    if (prev.game.turn !== s.game.turn || b.length <= a.length) return [];
-    for (let i = 0; i < a.length; i++) if (a[i].from !== b[i].from || a[i].to !== b[i].to) return [];
-    return b.slice(a.length);
-  }
-
-  async function animate(steps) {
-    animating = true;
-    const color = state.game.turn;
-    const pts = shown.points.map((p) => ({ ...p }));
-    const off = { ...shown.off };
+  async function animateSteps(from, steps, color) {
+    const pts = from.points.map((p) => ({ ...p }));
+    const off = { ...from.off };
     for (const st of steps) {
       const src = pts[st.from];
       if (!src || src.color !== color || src.count === 0) break;
-      const from = checkerXY(st.from, src.count - 1);
+      const a = checkerXY(st.from, src.count - 1);
       src.count--; if (!src.count) src.color = null;
-      let to;
-      if (st.to === 'off') to = trayXY(color, off[color]);
-      else to = checkerXY(st.to, pts[st.to].count);
-      render({ points: pts, off }, { color, x: from.x, y: from.y });
-      await fly(color, from, to);
+      const b = st.to === 'off' ? trayXY(color, off[color]) : checkerXY(st.to, pts[st.to].count);
+      render({ points: pts, off });
+      await fly(color, a, b);
       if (st.to === 'off') off[color]++;
       else { pts[st.to].color = color; pts[st.to].count++; }
+      render({ points: pts, off });
+      // Приземление: звук и маленький взрыв под шашкой
+      fart();
+      boom(b.x, b.y);
+      await sleep(140);
     }
-    animating = false;
-    queued = null;
-    shown = null;
-    render();
   }
 
-  function fly(color, from, to) {
+  function fly(color, a, b) {
     return new Promise((resolve) => {
-      const svg = $('board');
-      const g = el('g', {}, svg);
+      const g = el('g', {}, $('layerFly'));
       const c = el('circle', { r: 21, fill: color === 'w' ? '#f4efe4' : '#2a2320', stroke: '#ffd35a', 'stroke-width': 3 }, g);
-      const dist = Math.hypot(to.x - from.x, to.y - from.y);
-      const dur = Math.min(520, 220 + dist * 0.6);
+      const dist = Math.hypot(b.x - a.x, b.y - a.y);
+      const dur = Math.min(480, 200 + dist * 0.55);
       const lift = Math.min(60, dist * 0.15);
       const t0 = performance.now();
       function frame(now) {
-        let t = Math.min(1, (now - t0) / dur);
-        const e = t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2; // плавный старт и остановка
-        const x = from.x + (to.x - from.x) * e;
-        const y = from.y + (to.y - from.y) * e - Math.sin(Math.PI * e) * lift;
-        c.setAttribute('cx', x); c.setAttribute('cy', y);
+        const t = Math.min(1, (now - t0) / dur);
+        const e = t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
+        c.setAttribute('cx', a.x + (b.x - a.x) * e);
+        c.setAttribute('cy', a.y + (b.y - a.y) * e - Math.sin(Math.PI * e) * lift);
         if (t < 1) requestAnimationFrame(frame);
         else { g.remove(); resolve(); }
       }
       requestAnimationFrame(frame);
     });
+  }
+
+  // Маленький мультяшный взрыв: вспышка, кольцо, искры и облачка
+  function boom(x, y) {
+    const layer = $('layerFx');
+    const g = el('g', { 'pointer-events': 'none' }, layer);
+    const ring = el('circle', { cx: x, cy: y, r: 22, fill: 'none', stroke: '#ff9f1c', 'stroke-width': 5 }, g);
+    const flash = el('circle', { cx: x, cy: y, r: 26, fill: '#ffd35a', opacity: 0.7 }, g);
+    const colors = ['#ffb703', '#fb8500', '#e63946', '#ffd35a', '#8d6e63'];
+    const sparks = [];
+    for (let i = 0; i < 12; i++) {
+      const ang = (Math.PI * 2 * i) / 12 + Math.random() * 0.4;
+      const sp = el('circle', { r: 3 + Math.random() * 3, fill: colors[i % colors.length] }, g);
+      sparks.push({ sp, ang, dist: 34 + Math.random() * 26 });
+    }
+    const puffs = [];
+    for (let i = 0; i < 5; i++) {
+      const ang = Math.PI * 2 * Math.random();
+      const p = el('circle', { fill: '#a89a6a', opacity: 0.55 }, g);
+      puffs.push({ p, ang, d: 18 + Math.random() * 12 });
+    }
+    const t0 = performance.now(), dur = 520;
+    function frame(now) {
+      const t = Math.min(1, (now - t0) / dur);
+      const e = 1 - Math.pow(1 - t, 3);
+      ring.setAttribute('r', 22 + e * 28);
+      ring.setAttribute('opacity', 1 - t);
+      ring.setAttribute('stroke-width', 5 * (1 - t) + 0.5);
+      flash.setAttribute('r', 26 + e * 10);
+      flash.setAttribute('opacity', 0.7 * (1 - Math.min(1, t * 2.5)));
+      for (const s of sparks) {
+        const d = 22 + e * s.dist;
+        s.sp.setAttribute('cx', x + Math.cos(s.ang) * d);
+        s.sp.setAttribute('cy', y + Math.sin(s.ang) * d);
+        s.sp.setAttribute('opacity', 1 - t);
+      }
+      for (const p of puffs) {
+        const d = 16 + e * p.d;
+        p.p.setAttribute('cx', x + Math.cos(p.ang) * d);
+        p.p.setAttribute('cy', y + Math.sin(p.ang) * d);
+        p.p.setAttribute('r', 6 + e * 9);
+        p.p.setAttribute('opacity', 0.55 * (1 - t));
+      }
+      if (t < 1) requestAnimationFrame(frame);
+      else g.remove();
+    }
+    requestAnimationFrame(frame);
+  }
+
+  // Кубики крутятся и подпрыгивают, потом показывают выпавшее
+  async function animateRoll(g) {
+    render({ points: g.points, off: g.off, noDice: true, noRollBtn: true });
+    rattle();
+    const layer = $('layerFly');
+    const n = g.dice[0] === g.dice[1] ? 4 : 2;
+    const color = g.rolledBy;
+    const t0 = performance.now(), dur = 750;
+    let lastSwap = 0;
+    let faces = Array.from({ length: n }, () => 1 + Math.floor(Math.random() * 6));
+    const spins = Array.from({ length: n }, () => (Math.random() < 0.5 ? -1 : 1) * (540 + Math.random() * 360));
+    await new Promise((resolve) => {
+      function frame(now) {
+        const t = Math.min(1, (now - t0) / dur);
+        if (now - lastSwap > 70 && t < 0.85) { faces = faces.map(() => 1 + Math.floor(Math.random() * 6)); lastSwap = now; }
+        if (t >= 0.85) faces = n === 4 ? [g.dice[0], g.dice[0], g.dice[0], g.dice[0]] : [...g.dice];
+        layer.textContent = '';
+        const e = 1 - Math.pow(1 - t, 3);
+        faces.forEach((v, i) => {
+          const size = n === 4 ? 32 : 40;
+          const cx = diceCenter() - (n * (size + 10)) / 2 + i * (size + 10) + size / 2;
+          const bounce = Math.abs(Math.sin(t * Math.PI * 3)) * 26 * (1 - t);
+          drawDie(layer, v, cx, 260 - bounce, size, color, spins[i] * (1 - e), false);
+        });
+        if (t < 1) requestAnimationFrame(frame);
+        else { layer.textContent = ''; resolve(); }
+      }
+      requestAnimationFrame(frame);
+    });
+  }
+
+  const PIPS = { 1: [[1, 1]], 2: [[0, 0], [2, 2]], 3: [[0, 0], [1, 1], [2, 2]], 4: [[0, 0], [2, 0], [0, 2], [2, 2]], 5: [[0, 0], [2, 0], [1, 1], [0, 2], [2, 2]], 6: [[0, 0], [2, 0], [0, 1], [2, 1], [0, 2], [2, 2]] };
+  function drawDie(parent, v, cx, cy, size, color, angle, used) {
+    const grp = el('g', { transform: `rotate(${angle} ${cx} ${cy})`, opacity: used ? 0.3 : 1 }, parent);
+    const x = cx - size / 2, y = cy - size / 2;
+    el('rect', { x, y, width: size, height: size, rx: 7, fill: color === 'w' ? '#f4efe4' : '#2a2320', stroke: '#000', 'stroke-opacity': 0.35 }, grp);
+    for (const [a, b] of PIPS[v]) {
+      el('circle', { cx: x + size * (0.25 + a * 0.25), cy: y + size * (0.25 + b * 0.25), r: size * 0.09, fill: color === 'w' ? '#2a2320' : '#f4efe4' }, grp);
+    }
   }
 
   // ---------- Отрисовка ----------
@@ -247,10 +455,12 @@
     const interactive = !override && myTurn() && g.phase === 'move';
     const targetsAll = interactive ? g.targets : [];
     const sources = new Set(targetsAll.map((m) => m.from));
+    // Без выбранной шашки — бледно все клетки, куда вообще можно пойти; с выбранной — только её
+    const allTargets = new Set(targetsAll.map((m) => m.to));
     const tmap = new Map(selected !== null ? targetsAll.filter((m) => m.from === selected).map((m) => [m.to, m]) : []);
     const last = new Set(g.lastMove.flatMap((m) => [m.from, m.to]));
 
-    const svg = $('board');
+    const svg = $('layerBoard');
     svg.textContent = '';
     const bx = boardX(), tx = trayX();
     el('rect', { x: bx, y: 0, width: BW, height: 520, rx: 16, fill: '#5a3a22' }, svg);
@@ -270,14 +480,16 @@
       el('polygon', { points: tri, fill: colorIdx % 2 === 0 ? '#8c3b2a' : '#2f4a3d', opacity: last.has(idx) ? 1 : 0.9 }, grp);
       const tgt = tmap.get(idx);
       if (tgt) {
-        el('polygon', { points: tri, fill: '#6fe08a', opacity: 0.55 }, grp);
-        // Подпись: сколько кубиков уйдёт на ход (например, 3+5)
+        el('polygon', { points: tri, fill: '#6fe08a', opacity: 0.6 }, grp);
         if (tgt.dice.length > 1) {
           const ty = top ? 250 : 278;
           el('rect', { x: x + 3, y: ty - 13, width: 44, height: 18, rx: 9, fill: '#1d2722', opacity: 0.85, 'pointer-events': 'none' }, grp);
           const t = el('text', { x: x + 25, y: ty + 1, 'text-anchor': 'middle', 'font-size': 12, 'font-weight': 700, fill: '#6fe08a', 'pointer-events': 'none' }, grp);
           t.textContent = tgt.dice.join('+');
         }
+      } else if (selected === null && allTargets.has(idx)) {
+        el('polygon', { points: tri, fill: '#6fe08a', opacity: 0.22 }, grp);
+        el('circle', { cx: x + 25, cy: top ? tip + 14 : tip - 14, r: 7, fill: '#6fe08a', stroke: '#1d2722', 'stroke-width': 2, 'pointer-events': 'none' }, grp);
       }
       const p = points[idx];
       const n = Math.min(p.count, 5);
@@ -295,7 +507,6 @@
       }
     }
 
-    // Выброшенные шашки: свои снизу, соперника сверху
     const me = view(), opp = me === 'w' ? 'b' : 'w';
     for (const color of [opp, me]) {
       for (let k = 0; k < offs[color]; k++) {
@@ -304,46 +515,46 @@
       }
     }
     const offT = tmap.get('off');
-    if (offT) {
+    if (offT || (selected === null && allTargets.has('off'))) {
       const hit = el('g', { class: 'pt', 'data-idx': 'off' }, svg);
-      el('rect', { x: tx + 2, y: 262, width: 52, height: 254, rx: 10, fill: '#6fe08a', opacity: 0.5, class: 'src' }, hit);
-      if (offT.dice.length > 1) {
+      el('rect', { x: tx + 2, y: 262, width: 52, height: 254, rx: 10, fill: '#6fe08a', opacity: offT ? 0.55 : 0.22, class: offT ? 'src' : '' }, hit);
+      if (offT && offT.dice.length > 1) {
         const t = el('text', { x: tx + 28, y: 390, 'text-anchor': 'middle', 'font-size': 12, 'font-weight': 700, fill: '#1d2722', 'pointer-events': 'none' }, hit);
         t.textContent = offT.dice.join('+');
       }
     }
 
-    drawDice(svg, g);
-    if (!override) renderPanel(g, interactive ? g.legal : []);
+    const showRollBtn = !(override && override.noRollBtn) && !override && myTurn() && g.phase === 'roll';
+    if (showRollBtn) drawRollButton(svg);
+    else if (!(override && override.noDice)) drawDice(svg, g);
+    if (!override) renderPanel(g);
+  }
+
+  function drawRollButton(svg) {
+    const cx = diceCenter();
+    const grp = el('g', { class: 'roll-btn', 'data-action': 'roll' }, svg);
+    el('rect', { x: cx - 85, y: 232, width: 170, height: 56, rx: 28, fill: '#c9973f', stroke: '#1c140a', 'stroke-opacity': 0.3, 'stroke-width': 2 }, grp);
+    const t = el('text', { x: cx, y: 268, 'text-anchor': 'middle', 'font-size': 22, 'font-weight': 700, fill: '#1c140a' }, grp);
+    t.textContent = '🎲 Бросить';
   }
 
   function drawDice(svg, g) {
     if (!g.dice.length) return;
     const doubles = g.dice[0] === g.dice[1];
     const values = doubles ? [g.dice[0], g.dice[0], g.dice[0], g.dice[0]] : g.dice;
-    const left = [...g.remaining];
+    // После завершения хода кубики остаются видны, но бледные
+    const left = g.phase === 'move' ? [...g.remaining] : [];
     const used = values.map((v) => {
       const i = left.indexOf(v);
       if (i >= 0) { left.splice(i, 1); return false; }
       return true;
     });
     const size = doubles ? 32 : 40;
-    const center = boardX() + (flipped ? 185 : 485);
-    const cx0 = center - (values.length * (size + 10)) / 2;
-    const color = g.turn === 'w' ? '#f4efe4' : '#2a2320';
-    const pip = g.turn === 'w' ? '#2a2320' : '#f4efe4';
-    const PIPS = { 1: [[1, 1]], 2: [[0, 0], [2, 2]], 3: [[0, 0], [1, 1], [2, 2]], 4: [[0, 0], [2, 0], [0, 2], [2, 2]], 5: [[0, 0], [2, 0], [1, 1], [0, 2], [2, 2]], 6: [[0, 0], [2, 0], [0, 1], [2, 1], [0, 2], [2, 2]] };
-    values.forEach((v, i) => {
-      const x = cx0 + i * (size + 10), y = 260 - size / 2;
-      const grp = el('g', { opacity: used[i] ? 0.3 : 1 }, svg);
-      el('rect', { x, y, width: size, height: size, rx: 7, fill: color, stroke: '#000', 'stroke-opacity': 0.35 }, grp);
-      for (const [a, b] of PIPS[v]) {
-        el('circle', { cx: x + size * (0.25 + a * 0.25), cy: y + size * (0.25 + b * 0.25), r: size * 0.09, fill: pip }, grp);
-      }
-    });
+    const cx0 = diceCenter() - (values.length * (size + 10)) / 2;
+    values.forEach((v, i) => drawDie(svg, v, cx0 + i * (size + 10) + size / 2, 260, size, g.rolledBy || g.turn, 0, used[i]));
   }
 
-  function renderPanel(g, legal) {
+  function renderPanel(g) {
     for (const c of ['w', 'b']) {
       const box = $('p' + c);
       const seat = state.seats[c];
@@ -357,16 +568,14 @@
     const show = (id, on) => $(id).classList.toggle('hidden', !on);
     show('rollBtn', mine && g.phase === 'roll');
     show('undoBtn', mine && g.phase === 'move');
-    show('endBtn', mine && g.phase === 'move');
     show('rematchBtn', !!myColor && g.phase === 'over');
     $('undoBtn').disabled = !g.canUndo;
-    $('endBtn').disabled = legal.length > 0;
     $('rematchBtn').disabled = !!(myColor && state.rematch[myColor]);
 
     let text;
     const who = (c) => (state.seats[c] ? state.seats[c].name : NAMES[c]);
     if (g.phase === 'start') {
-      text = 'Ждём второго игрока. Отправьте ему ссылку ниже.';
+      text = 'Ждём второго игрока. Отправьте ему ссылку.';
     } else if (g.phase === 'over') {
       text = `🏆 Победил(а) ${who(g.winner)}${g.mars ? ' — марс! (2 очка)' : ' (1 очко)'}.`;
       if (myColor) text += state.rematch[myColor] ? ' Ждём соперника…' : ' Сыграем ещё?';
@@ -376,22 +585,28 @@
       text = `Ход соперника (${who(g.turn)})…`;
     } else if (g.phase === 'roll') {
       text = 'Ваш ход — бросайте кости.';
-    } else if (legal.length === 0) {
-      text = g.remaining.length ? 'Больше ходов нет. Нажмите «Завершить ход».' : 'Все кубики сыграны. Нажмите «Завершить ход».';
     } else {
-      text = selected === null ? 'Выберите шашку (подсвечены зелёным).' : 'Выберите, куда поставить шашку. Можно сразу на сумму кубиков.';
+      text = selected === null
+        ? 'Выберите шашку. Зелёным подсвечено, куда можно пойти.'
+        : 'Куда поставить? Можно сразу на сумму кубиков.';
+      if (g.canUndo) text += ' Шаг можно отменить.';
+    }
+    if (g.passed && g.phase === 'roll' && g.rolledBy && g.rolledBy !== g.turn) {
+      text = `У ${g.rolledBy === myColor ? 'вас' : who(g.rolledBy)} не было ходов — ход перешёл. ` + text;
     }
     if (g.startRoll && !g.dice.length && g.phase === 'roll') {
       text = `Розыгрыш: белые ${g.startRoll.w}, чёрные ${g.startRoll.b} — начинают ${NAMES[g.turn]}. ` + text;
     }
-    if (myColor) text = `Вы играете за ${NAMES_ACC[myColor]}. ` + text;
+    if (myColor) text = `Вы за ${NAMES_ACC[myColor]}. ` + text;
     $('status').textContent = text;
   }
 
   // ---------- Клики по доске ----------
   $('board').addEventListener('click', (e) => {
+    if (busy || !state) return;
+    if (e.target.closest('[data-action="roll"]')) return roll();
     const grp = e.target.closest('[data-idx]');
-    if (animating || !grp || !state || !myTurn() || state.game.phase !== 'move') return;
+    if (!grp || !myTurn() || state.game.phase !== 'move') return;
     const raw = grp.getAttribute('data-idx');
     const idx = raw === 'off' ? 'off' : Number(raw);
     const targets = state.game.targets;
