@@ -5,6 +5,14 @@
   const NAMES_ACC = { w: 'белых', b: 'чёрных' };
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+  // Наборы фишек. base — материал ободка и шашек в лотке; sound — свой звук хода (иначе стук)
+  const SKINS = {
+    white: { name: 'Белые', base: 'w' },
+    black: { name: 'Чёрные', base: 'b' },
+    putin: { name: 'Путин', base: 'b', img: '/skins/putin.png', sound: '/skins/putin.mp3' },
+    trump: { name: 'Трамп', base: 'w', img: '/skins/trump.png', sound: '/skins/trump.mp3' },
+  };
+
   const params = new URLSearchParams(location.search);
   const code = (params.get('room') || '').toUpperCase();
   let myColor = null;
@@ -114,26 +122,28 @@
     res.start(t, Math.random() * 0.1, 0.16);
   }
 
-  // Звук хода: свой для белых и для чёрных (public/sound-w.mp3, sound-b.mp3), без изменения высоты
-  const moveSounds = { w: null, b: null };
-  let soundsLoading = false;
-  function loadMoveSounds() {
+  // Звук хода зависит от набора фишек: у наборов с картинками свой звук, у обычных — стук
+  const skinSounds = {};
+  function loadSkinSound(url) {
     const ctx = audio();
-    if (!ctx || soundsLoading) return;
-    soundsLoading = true;
-    for (const c of ['w', 'b']) {
-      fetch(`/sound-${c}.mp3`).then((r) => r.arrayBuffer())
-        .then((ab) => new Promise((res, rej) => ctx.decodeAudioData(ab, res, rej)))
-        .then((buf) => { moveSounds[c] = buf; })
-        .catch(() => { soundsLoading = false; });
-    }
+    if (!ctx || skinSounds[url]) return;
+    skinSounds[url] = 'loading';
+    fetch(url).then((r) => r.arrayBuffer())
+      .then((ab) => new Promise((res, rej) => ctx.decodeAudioData(ab, res, rej)))
+      .then((buf) => { skinSounds[url] = buf; })
+      .catch(() => { delete skinSounds[url]; });
+  }
+  function loadMoveSounds() {
+    for (const k in SKINS) if (SKINS[k].sound) loadSkinSound(SKINS[k].sound);
   }
   function moveSound(color) {
     const ctx = audio();
     if (!ctx) return;
-    loadMoveSounds();
-    const buf = moveSounds[color];
-    if (!buf) return knock();
+    const url = SKINS[skinOf(color)].sound;
+    if (!url) return knock();
+    loadSkinSound(url);
+    const buf = skinSounds[url];
+    if (!buf || buf === 'loading') return knock();
     const src = ctx.createBufferSource();
     src.buffer = buf;
     const g = ctx.createGain();
@@ -299,6 +309,8 @@
   }
 
   function myTurn() { return state && myColor && state.game.turn === myColor; }
+  // Какими фишками играет цвет (пока не выбрали — обычные белые/чёрные)
+  const skinOf = (color) => (state && state.game.skins && state.game.skins[color]) || (color === 'w' ? 'white' : 'black');
 
   // ---------- Реалистичная доска: текстура дерева рисуется один раз в canvas ----------
   function hash(x, y) {
@@ -484,24 +496,43 @@
     lg('offB', [[0, '#050302'], [0.3, '#5a463b'], [0.7, '#2a1d16'], [1, '#050302']], { x1: 0, y1: 0, x2: 0, y2: 1 });
     rg('glowG', [[0, '#9dffb5', 0.55], [0.7, '#6fe08a', 0.25], [1, '#6fe08a', 0]]);
     lg('btnG', [[0, '#f3d48a'], [0.5, '#c9973f'], [1, '#8f6624']], { x1: 0, y1: 0, x2: 0, y2: 1 });
-    // Картинки на шашках: белые — chip-w.png, чёрные — chip-b.png
-    for (const [id, src] of [['faceW', '/chip-w.png'], ['faceB', '/chip-b.png']]) {
-      const pat = el('pattern', { id, width: 1, height: 1, patternContentUnits: 'objectBoundingBox' }, defs);
-      el('image', { href: src, x: 0, y: 0, width: 1, height: 1, preserveAspectRatio: 'xMidYMid slice' }, pat);
+    // Картинки на шашках из наборов фишек (public/skins/*.png)
+    for (const k in SKINS) {
+      if (!SKINS[k].img) continue;
+      const pat = el('pattern', { id: 'face-' + k, width: 1, height: 1, patternContentUnits: 'objectBoundingBox' }, defs);
+      el('image', { href: SKINS[k].img, x: 0, y: 0, width: 1, height: 1, preserveAspectRatio: 'xMidYMid slice' }, pat);
     }
   }
 
   function drawChecker(parent, cx, cy, color, attrs = {}) {
     const g = el('g', attrs, parent);
-    const w = color === 'w';
+    const sk = SKINS[skinOf(color)];
+    const w = sk.base === 'w';
     el('circle', { cx: cx + 2.5, cy: cy + 4, r: 23, fill: 'url(#cshadow)' }, g);
-    // ободок (белые — светлая кость, чёрные — эбен), внутри — картинка
-    el('circle', { cx, cy, r: 21.5, fill: `url(#${w ? 'ivory' : 'ebony'})`, stroke: w ? '#8f7a55' : '#000', 'stroke-width': 1 }, g);
-    el('circle', { cx, cy, r: 18.5, fill: `url(#${w ? 'faceW' : 'faceB'})` }, g);
-    el('circle', { cx, cy, r: 18.5, fill: 'none', stroke: w ? 'rgba(90,70,40,0.6)' : 'rgba(0,0,0,0.85)', 'stroke-width': 1.2 }, g);
-    // лёгкий блик «лака»
-    el('ellipse', { cx: cx - 7, cy: cy - 9, rx: 8, ry: 4.5, transform: `rotate(-30 ${cx - 7} ${cy - 9})`, fill: 'url(#gloss)', opacity: 0.35 }, g);
+    if (sk.img) {
+      // ободок, внутри — картинка
+      el('circle', { cx, cy, r: 21.5, fill: `url(#${w ? 'ivory' : 'ebony'})`, stroke: w ? '#8f7a55' : '#000', 'stroke-width': 1 }, g);
+      el('circle', { cx, cy, r: 18.5, fill: `url(#face-${skinOf(color)})` }, g);
+      el('circle', { cx, cy, r: 18.5, fill: 'none', stroke: w ? 'rgba(90,70,40,0.6)' : 'rgba(0,0,0,0.85)', 'stroke-width': 1.2 }, g);
+      el('ellipse', { cx: cx - 7, cy: cy - 9, rx: 8, ry: 4.5, transform: `rotate(-30 ${cx - 7} ${cy - 9})`, fill: 'url(#gloss)', opacity: 0.35 }, g);
+      return g;
+    }
+    // классика: кость или эбен с выточенными кольцами
+    el('circle', { cx, cy, r: 21, fill: `url(#${w ? 'ivory' : 'ebony'})`, stroke: w ? '#8f7a55' : '#000', 'stroke-width': 1.2 }, g);
+    el('circle', { cx, cy, r: 16, fill: 'none', stroke: w ? 'rgba(110,85,50,0.35)' : 'rgba(0,0,0,0.6)', 'stroke-width': 1.3 }, g);
+    el('circle', { cx: cx - 0.4, cy: cy - 0.6, r: 14.8, fill: 'none', stroke: w ? 'rgba(255,255,255,0.6)' : 'rgba(255,220,190,0.14)', 'stroke-width': 0.9 }, g);
+    el('circle', { cx, cy, r: 6.5, fill: 'none', stroke: w ? 'rgba(110,85,50,0.25)' : 'rgba(0,0,0,0.5)', 'stroke-width': 1 }, g);
+    el('ellipse', { cx: cx - 7, cy: cy - 9, rx: 8, ry: 4.5, transform: `rotate(-30 ${cx - 7} ${cy - 9})`, fill: 'url(#gloss)', opacity: w ? 0.75 : 0.28 }, g);
     return g;
+  }
+
+  // Кружок-превью набора фишек для панели и меню выбора
+  function skinPreviewCss(k) {
+    const sk = SKINS[k];
+    if (sk.img) return `center / cover no-repeat url(${sk.img})`;
+    return sk.base === 'w'
+      ? 'radial-gradient(circle at 38% 32%, #fffdf7, #f0e4cb 55%, #b9a37c)'
+      : 'radial-gradient(circle at 38% 32%, #6d5548, #2e211a 50%, #0a0604)';
   }
 
   // ---------- Очередь обновлений и анимации ----------
@@ -596,9 +627,11 @@
     if (!L) return;
     const other = L.color === 'w' ? 'b' : 'w';
     // значение кубика соперника: ещё в розыгрыше, в ничьей или в итоге
-    const otherVal = g.phase === 'opening'
-      ? (g.openingTie ? g.openingTie[other] : g.opening[other])
-      : (g.startRoll ? g.startRoll[other] : null);
+    const duelDone = g.duelResult && g.duelResult.seq === g.openSeq;
+    const otherVal = duelDone ? g.duelResult[other]
+      : (g.phase === 'opening' || g.duel)
+        ? (g.openingTie ? g.openingTie[other] : g.opening[other])
+        : (g.startRoll ? g.startRoll[other] : null);
     render({ points: g.points, off: g.off, noDice: true });
     const layer = $('layerFly');
     rattle();
@@ -623,7 +656,11 @@
       requestAnimationFrame(frame);
     });
     // итог розыгрыша: подержать кубики на экране и показать надпись
-    if (g.phase === 'opening' && g.openingTie && g.opening.w === null && g.opening.b === null) {
+    if (duelDone) {
+      const r = g.duelResult;
+      banner(r.winner === myColor ? `«${SKINS[r.skin].name}» — ваши!` : `«${SKINS[r.skin].name}» достаются: ${who(r.winner)}`, `${who('w')}: ${r.w}  ·  ${who('b')}: ${r.b}`, 2400);
+      await sleep(1800);
+    } else if ((g.phase === 'opening' || g.duel) && g.openingTie && g.opening.w === null && g.opening.b === null) {
       banner(`Ничья: ${g.openingTie.w} и ${g.openingTie.b}`, 'Бросайте кубики ещё раз', 1600);
       await sleep(1700);
     } else if (g.phase !== 'opening' && g.startRoll) {
@@ -843,7 +880,7 @@
     for (const color of [opp, me]) {
       for (let k = 0; k < offs[color]; k++) {
         const { y } = trayXY(color, k);
-        el('rect', { x: tx + 9, y: y - 6, width: 38, height: 12, rx: 4, fill: `url(#${color === 'w' ? 'offW' : 'offB'})`, stroke: '#000', 'stroke-opacity': 0.5, 'stroke-width': 0.8 }, svg);
+        el('rect', { x: tx + 9, y: y - 6, width: 38, height: 12, rx: 4, fill: `url(#${SKINS[skinOf(color)].base === 'w' ? 'offW' : 'offB'})`, stroke: '#000', 'stroke-opacity': 0.5, 'stroke-width': 0.8 }, svg);
       }
     }
     const offT = tmap.get('off');
@@ -859,13 +896,21 @@
     }
 
     const showRollBtn = !override && myTurn() && g.phase === 'roll';
-    if (!override && g.phase === 'opening') drawOpening(svg, g);
+    if (!override && (g.phase === 'opening' || (g.phase === 'skins' && g.duel))) drawOpening(svg, g);
     else if (showRollBtn) drawRollButton(svg);
     else if (!(override && override.noDice)) drawDice(svg, g);
     if (!override) renderPanel(g);
   }
 
   function drawOpening(svg, g) {
+    if (g.duel) {
+      const cx = boardX() + 335;
+      el('rect', { x: cx - 250, y: 130, width: 500, height: 62, rx: 16, fill: '#1a120c', opacity: 0.88, stroke: '#c9973f', 'stroke-width': 2 }, svg);
+      const t = el('text', { x: cx, y: 158, 'text-anchor': 'middle', 'font-size': 20, 'font-weight': 700, fill: '#f6ecd8' }, svg);
+      t.textContent = `Оба выбрали «${SKINS[g.duel.skin].name}»`;
+      const t2 = el('text', { x: cx, y: 182, 'text-anchor': 'middle', 'font-size': 15, fill: '#e2b866' }, svg);
+      t2.textContent = 'Бросьте кубик — у кого больше, тому и достанутся';
+    }
     for (const c of ['w', 'b']) {
       const v = g.opening[c];
       openingLabel(svg, c);
@@ -915,7 +960,10 @@
 
     const mine = myTurn();
     const show = (id, on) => $(id).classList.toggle('hidden', !on);
-    show('rollBtn', (mine && g.phase === 'roll') || (g.phase === 'opening' && !!myColor && g.opening[myColor] === null));
+    const diceStage = g.phase === 'opening' || (g.phase === 'skins' && g.duel);
+    show('rollBtn', (mine && g.phase === 'roll') || (diceStage && !!myColor && g.opening[myColor] === null));
+    for (const c of ['w', 'b']) $('p' + c).querySelector('.chip').style.background = skinPreviewCss(skinOf(c));
+    renderSkinPicker(g);
     show('undoBtn', mine && g.phase === 'move');
     show('rematchBtn', !!myColor && g.phase === 'over');
     $('undoBtn').disabled = !g.canUndo;
@@ -927,6 +975,16 @@
     } else if (g.phase === 'over') {
       text = `🏆 Победил(а) ${who(g.winner)}${g.mars ? ' — марс! (2 очка)' : ' (1 очко)'}.`;
       if (myColor) text += state.rematch[myColor] ? ' Ждём соперника…' : ' Сыграем ещё?';
+    } else if (g.phase === 'skins') {
+      const name = (k) => `«${SKINS[k].name}»`;
+      if (!myColor) text = 'Игроки выбирают фишки.';
+      else if (g.duel) text = g.opening[myColor] === null
+        ? `Оба выбрали ${name(g.duel.skin)} — бросьте кубик: у кого больше, тому и достанутся.`
+        : `У вас ${g.opening[myColor]}. Ждём броска соперника…`;
+      else if (g.skins[myColor]) text = `Ваши фишки: ${name(g.skins[myColor])}. Ждём, пока соперник выберет свои…`;
+      else if (g.banned[myColor].length) text = `${name(g.banned[myColor][g.banned[myColor].length - 1])} достались сопернику — выберите другие фишки.`;
+      else if (g.skinPick[myColor]) text = `Вы выбрали ${name(g.skinPick[myColor])}. Можно передумать, пока соперник не выбрал.`;
+      else text = 'Выберите фишки для игры.';
     } else if (g.phase === 'opening') {
       const tie = g.openingTie ? `Ничья (${g.openingTie.w} и ${g.openingTie.b}) — перебрасываем. ` : '';
       if (!myColor) text = 'Розыгрыш первого хода.';
@@ -953,6 +1011,41 @@
     }
     if (myColor) text = `Вы за ${NAMES_ACC[myColor]}. ` + text;
     $('status').textContent = text;
+  }
+
+  // ---------- Меню выбора фишек ----------
+  function renderSkinPicker(g) {
+    const box = $('skinPicker');
+    const visible = g.phase === 'skins' && !g.duel && !!myColor;
+    box.classList.toggle('hidden', !visible);
+    if (!visible) return;
+    const o = myColor === 'w' ? 'b' : 'w';
+    const myFinal = g.skins[myColor];
+    $('skinTitle').textContent = myFinal ? 'Ждём соперника…' : 'Выберите фишки';
+    const list = $('skinList');
+    list.textContent = '';
+    for (const k of Object.keys(SKINS)) {
+      const b = document.createElement('button');
+      b.className = 'skin';
+      const chip = document.createElement('span');
+      chip.className = 'skin-chip';
+      chip.style.background = skinPreviewCss(k);
+      const nm = document.createElement('span');
+      nm.className = 'skin-name';
+      nm.textContent = SKINS[k].name + (SKINS[k].sound ? ' 🔊' : '');
+      const note = document.createElement('span');
+      note.className = 'skin-note';
+      const mine = (myFinal || g.skinPick[myColor]) === k;
+      const theirs = (g.skins[o] || g.skinPick[o]) === k;
+      const banned = g.banned[myColor].includes(k) || (g.skins[o] === k);
+      if (mine) { b.classList.add('mine'); note.textContent = myFinal ? 'ваши' : 'ваш выбор'; }
+      if (theirs) { b.classList.add('theirs'); note.textContent = (note.textContent ? note.textContent + ' · ' : '') + (g.skins[o] ? 'у соперника' : 'выбрал соперник — решат кости'); }
+      if (banned && !mine) { b.disabled = true; note.textContent = 'у соперника'; }
+      if (myFinal && !mine) b.disabled = true;
+      b.append(chip, nm, note);
+      b.onclick = () => { unlock(); socket.emit('skin', k); };
+      list.append(b);
+    }
   }
 
   // ---------- Клики по доске ----------

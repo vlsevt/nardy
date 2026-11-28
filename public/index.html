@@ -35,6 +35,13 @@
   <main id="gameView" class="hidden">
     <div id="rotateHint" class="rotate-hint hidden">📱↻ Поверните телефон горизонтально — доска будет на весь экран <button id="rotateClose">✕</button></div>
     <div class="board-wrap">
+      <div id="skinPicker" class="skin-picker hidden">
+        <div class="skin-card">
+          <h2 id="skinTitle">Выберите фишки</h2>
+          <p class="muted">Если оба выберут одни и те же — кому они достанутся, решат кости.</p>
+          <div id="skinList" class="skin-list"></div>
+        </div>
+      </div>
       <svg id="board" viewBox="0 0 736 520" aria-label="Игровая доска">
         <image id="boardImage" x="0" y="0" width="736" height="520" preserveAspectRatio="none"></image>
         <g id="layerBoard"></g>

@@ -47,6 +47,12 @@ function newGame() {
     openingTie: null, // последняя ничья при розыгрыше
     openLast: null, // последний бросок розыгрыша { color, value }
     openSeq: 0,
+    // выбор фишек (скинов) перед партией
+    skins: { w: null, b: null }, // окончательный выбор
+    skinPick: { w: null, b: null }, // текущий выбор (можно менять, пока соперник не выбрал)
+    banned: { w: [], b: [] }, // скины, проигранные в споре
+    duel: null, // { skin } — оба выбрали одно и то же, решают кости
+    duelResult: null,
   };
 }
 
@@ -200,6 +206,47 @@ function startGame(s) {
   s.phase = 'roll';
 }
 
+const SKINS = ['white', 'black', 'putin', 'trump'];
+
+// Выбор фишек перед партией
+function startSkins(s) {
+  s.phase = 'skins';
+  s.turn = null;
+  s.skins = { w: null, b: null };
+  s.skinPick = { w: null, b: null };
+  s.banned = { w: [], b: [] };
+  s.duel = null;
+  s.duelResult = null;
+  s.opening = { w: null, b: null };
+  s.openingTie = null;
+}
+
+function pickSkin(s, color, skin) {
+  if (s.phase !== 'skins') return 'Фишки уже выбраны';
+  if (!SKINS.includes(skin)) return 'Нет таких фишек';
+  if (s.duel) return 'Сначала решите спор броском кубика';
+  if (s.skins[color]) return 'Вы уже выбрали фишки';
+  if (s.banned[color].includes(skin)) return 'Эти фишки достались сопернику';
+  const o = OTHER[color];
+  s.skinPick[color] = skin;
+  if (s.skins[o]) {
+    if (s.skins[o] === skin) return 'Эти фишки уже у соперника';
+    s.skins[color] = skin;
+  } else if (s.skinPick[o]) {
+    if (s.skinPick[o] === skin) {
+      // одинаковый выбор — спор решают кости
+      s.duel = { skin };
+      s.opening = { w: null, b: null };
+      s.openingTie = null;
+      s.duelResult = null;
+      return null;
+    }
+    s.skins = { w: s.skinPick.w, b: s.skinPick.b };
+  }
+  if (s.skins.w && s.skins.b) startOpening(s);
+  return null;
+}
+
 // Розыгрыш первого хода: каждый бросает свой кубик, у кого больше — тот начинает
 function startOpening(s) {
   s.phase = 'opening';
@@ -219,6 +266,17 @@ function openingRoll(s, color, forced) {
     if (w === b) {
       s.openingTie = { w, b };
       s.opening = { w: null, b: null };
+    } else if (s.phase === 'skins' && s.duel) {
+      // спор за фишки решён
+      const winner = w > b ? 'w' : 'b', loser = OTHER[winner];
+      const skin = s.duel.skin;
+      s.skins[winner] = skin;
+      s.skinPick[loser] = null;
+      s.banned[loser].push(skin);
+      s.duelResult = { skin, winner, w, b, seq: s.openSeq };
+      s.duel = null;
+      s.opening = { w: null, b: null };
+      s.openingTie = null;
     } else {
       s.openingTie = null;
       s.startRoll = { w, b };
@@ -230,7 +288,7 @@ function openingRoll(s, color, forced) {
 }
 
 function roll(s, color, forced) {
-  if (s.phase === 'opening') return openingRoll(s, color, forced && forced[0]);
+  if (s.phase === 'opening' || (s.phase === 'skins' && s.duel)) return openingRoll(s, color, forced && forced[0]);
   if (s.phase !== 'roll' || s.turn !== color) return 'Сейчас не ваш бросок';
   const d = forced || [rollDie(), rollDie()];
   s.dice = d;
@@ -366,12 +424,17 @@ function publicState(s) {
     openingTie: s.openingTie,
     openLast: s.openLast,
     openSeq: s.openSeq,
+    skins: s.skins,
+    skinPick: s.skinPick,
+    banned: s.banned,
+    duel: s.duel,
+    duelResult: s.duelResult,
     legal: legalSteps(s),
     targets: legalTargets(s).map(({ from, to, dice, path }) => ({ from, to, dice, path })),
   };
 }
 
 module.exports = {
-  OTHER, posOf, idxOf, newGame, startGame, startOpening, roll, move, moveTo, undo, endTurn,
+  OTHER, SKINS, posOf, idxOf, newGame, startGame, startSkins, pickSkin, startOpening, roll, move, moveTo, undo, endTurn,
   legalSteps, legalTargets, publicState, blockIsLegal,
 };

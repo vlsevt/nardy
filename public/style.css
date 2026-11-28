@@ -157,5 +157,36 @@ button.primary:hover:not(:disabled) { background: linear-gradient(180deg, #f6da9
   body.in-game .chat-log { height: clamp(120px, 22vh, 260px); }
 }
 
-.chip.w { background: center / cover no-repeat url(/chip-w.png); border: 2px solid #e8dcc4; }
-.chip.b { background: center / cover no-repeat url(/chip-b.png); border: 2px solid #1a120c; }
+
+/* Меню выбора фишек */
+.board-wrap { position: relative; }
+.skin-picker {
+  position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; z-index: 5;
+  background: rgba(10, 7, 5, 0.55); backdrop-filter: blur(2px); border-radius: 16px;
+}
+.skin-card {
+  background: linear-gradient(180deg, rgba(40, 30, 22, 0.97), rgba(24, 18, 13, 0.97));
+  border: 1px solid rgba(201, 151, 63, 0.4); border-radius: 18px; padding: 20px 22px;
+  width: min(560px, 94%); box-shadow: 0 20px 50px #000a; text-align: center;
+}
+.skin-card h2 { margin: 0 0 4px; font-size: 22px; }
+.skin-card p { margin: 0 0 14px; font-size: 13px; }
+.skin-list { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
+.skin {
+  display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 12px 6px;
+  border-radius: 14px; white-space: normal;
+}
+.skin-chip { width: 64px; height: 64px; border-radius: 50%; box-shadow: 0 4px 10px #000a, inset 0 0 0 3px rgba(201,151,63,0.5); }
+.skin-name { font-weight: 700; font-size: 15px; }
+.skin-note { font-size: 11px; color: #e2b866; min-height: 14px; }
+.skin.mine { border-color: #ffd35a; box-shadow: 0 0 0 2px #ffd35a inset, 0 0 18px rgba(255, 211, 90, 0.3); }
+.skin.theirs:not(.mine) { border-color: #e2b866; border-style: dashed; }
+.skin:disabled { opacity: 0.35; }
+@media (max-width: 520px), (orientation: landscape) and (max-height: 560px) {
+  .skin-card { padding: 12px; }
+  .skin-list { gap: 6px; }
+  .skin { padding: 8px 4px; }
+  .skin-chip { width: 44px; height: 44px; }
+  .skin-name { font-size: 13px; }
+  .skin-card p { display: none; }
+}

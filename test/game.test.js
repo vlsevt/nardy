@@ -167,3 +167,30 @@ test('розыгрыш первого хода: каждый бросает св
   assert.equal(s.turn, 'b');
   assert.deepEqual(s.startRoll, { w: 2, b: 6 });
 });
+
+test('выбор фишек: разные — сразу к розыгрышу', () => {
+  const s = g.newGame(); g.startSkins(s);
+  assert.equal(g.pickSkin(s, 'w', 'putin'), null);
+  assert.equal(g.pickSkin(s, 'w', 'trump'), null, 'пока соперник не выбрал, можно передумать');
+  assert.equal(g.pickSkin(s, 'b', 'white'), null);
+  assert.deepEqual(s.skins, { w: 'trump', b: 'white' });
+  assert.equal(s.phase, 'opening');
+});
+
+test('выбор фишек: одинаковые — спор костями, проигравший выбирает другие', () => {
+  const s = g.newGame(); g.startSkins(s);
+  g.pickSkin(s, 'w', 'putin');
+  g.pickSkin(s, 'b', 'putin');
+  assert.deepEqual(s.duel, { skin: 'putin' });
+  assert.notEqual(g.pickSkin(s, 'b', 'trump'), null, 'во время спора менять нельзя');
+  g.roll(s, 'w', [2]); g.roll(s, 'b', [2]); // ничья — перебросить
+  assert.ok(s.duel);
+  g.roll(s, 'w', [3]); g.roll(s, 'b', [5]);
+  assert.equal(s.duel, null);
+  assert.equal(s.skins.b, 'putin');
+  assert.equal(s.duelResult.winner, 'b');
+  assert.notEqual(g.pickSkin(s, 'w', 'putin'), null, 'проигравшему эти фишки недоступны');
+  assert.equal(g.pickSkin(s, 'w', 'black'), null);
+  assert.deepEqual(s.skins, { w: 'black', b: 'putin' });
+  assert.equal(s.phase, 'opening');
+});
