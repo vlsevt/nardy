@@ -44,6 +44,7 @@ function newGame() {
     passed: false, // ход пропущен: не было ни одного возможного хода
     lostDice: [],
     noDouble: { w: 0, b: 0 }, // сколько бросков подряд без дубля
+    gameId: crypto.randomUUID(), // новая партия — новый id (клиенты сбрасывают анимации)
     opening: { w: null, b: null }, // розыгрыш первого хода: кубик каждого игрока
     openingTie: null, // последняя ничья при розыгрыше
     openLast: null, // последний бросок розыгрыша { color, value }
@@ -439,6 +440,7 @@ function publicState(s) {
     winner: s.winner,
     mars: s.mars,
     lastMove: s.lastMove,
+    gameId: s.gameId,
     canUndo: s.phase === 'move' && s.history.length > 0,
     moveSeq: s.moveSeq,
     rollSeq: s.rollSeq,

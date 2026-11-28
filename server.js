@@ -119,9 +119,8 @@ io.on('connection', (socket) => {
     if (room.rematch.w && room.rematch.b) {
       room.score[g.winner] += g.mars ? 2 : 1;
       room.game = game.newGame();
-      room.game.skins = { ...g.skins }; // выбранные фишки остаются на следующую партию
       room.rematch = { w: false, b: false };
-      game.startOpening(room.game);
+      game.startSkins(room.game); // в новой партии фишки выбираются заново
     }
     return null;
   }));

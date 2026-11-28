@@ -579,12 +579,15 @@
   }
 
   async function handle(s) {
-    const prevShown = shown;
-    const prevPhase = state ? state.game.phase : null;
+    const newGame = state && state.game.gameId !== s.game.gameId;
+    const prevShown = newGame ? null : shown;
+    const prevPhase = state && !newGame ? state.game.phase : null;
     state = s;
     selected = null;
     const g = s.game;
-    if (seenMove === null) {
+    if (seenMove === null || newGame) {
+      // первая загрузка или новая партия: начинаем отсчёт заново
+      shownLost = null;
       seenMove = g.moveSeq; seenRoll = g.rollSeq; seenOpen = g.openSeq;
       render();
       return;
