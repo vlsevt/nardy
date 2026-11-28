@@ -151,3 +151,19 @@ test('сгоревшие кубики запоминаются (первый х�
   g.roll(s, 'b', [1, 2]);
   assert.deepEqual(s.lostDice, []);
 });
+
+test('розыгрыш первого хода: каждый бросает свой кубик', () => {
+  const s = g.newGame();
+  g.startOpening(s);
+  assert.equal(s.phase, 'opening');
+  assert.equal(g.roll(s, 'w', [3]), null);
+  assert.notEqual(g.roll(s, 'w', [4]), null, 'второй раз бросать нельзя');
+  assert.equal(g.roll(s, 'b', [3]), null); // ничья
+  assert.deepEqual(s.openingTie, { w: 3, b: 3 });
+  assert.equal(s.phase, 'opening');
+  assert.deepEqual(s.opening, { w: null, b: null });
+  g.roll(s, 'b', [6]); g.roll(s, 'w', [2]);
+  assert.equal(s.phase, 'roll');
+  assert.equal(s.turn, 'b');
+  assert.deepEqual(s.startRoll, { w: 2, b: 6 });
+});

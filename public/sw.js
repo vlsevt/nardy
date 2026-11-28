@@ -1,6 +1,6 @@
 // Сервис-воркер: кэширует оболочку приложения, чтобы оно быстро открывалось.
 // Сама игра идёт через сервер, поэтому нужен интернет.
-const CACHE = 'nardy-v11';
+const CACHE = 'nardy-v12';
 const SHELL = ['/', '/index.html', '/style.css', '/client.js', '/manifest.webmanifest', '/icon-192.png', '/icon-512.png', '/chip-w.png', '/chip-b.png', '/sound-w.mp3', '/sound-b.mp3'];
 
 self.addEventListener('install', (e) => {

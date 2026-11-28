@@ -43,6 +43,10 @@ function newGame() {
     rolledBy: null,
     passed: false, // ход пропущен: не было ни одного возможного хода
     lostDice: [],
+    opening: { w: null, b: null }, // розыгрыш первого хода: кубик каждого игрока
+    openingTie: null, // последняя ничья при розыгрыше
+    openLast: null, // последний бросок розыгрыша { color, value }
+    openSeq: 0,
   };
 }
 
@@ -196,7 +200,37 @@ function startGame(s) {
   s.phase = 'roll';
 }
 
+// Розыгрыш первого хода: каждый бросает свой кубик, у кого больше — тот начинает
+function startOpening(s) {
+  s.phase = 'opening';
+  s.turn = null;
+  s.opening = { w: null, b: null };
+  s.openingTie = null;
+}
+
+function openingRoll(s, color, forced) {
+  if (s.opening[color] !== null) return 'Вы уже бросили, ждём соперника';
+  const v = forced || rollDie();
+  s.opening[color] = v;
+  s.openLast = { color, value: v };
+  s.openSeq++;
+  const { w, b } = s.opening;
+  if (w !== null && b !== null) {
+    if (w === b) {
+      s.openingTie = { w, b };
+      s.opening = { w: null, b: null };
+    } else {
+      s.openingTie = null;
+      s.startRoll = { w, b };
+      s.turn = w > b ? 'w' : 'b';
+      s.phase = 'roll';
+    }
+  }
+  return null;
+}
+
 function roll(s, color, forced) {
+  if (s.phase === 'opening') return openingRoll(s, color, forced && forced[0]);
   if (s.phase !== 'roll' || s.turn !== color) return 'Сейчас не ваш бросок';
   const d = forced || [rollDie(), rollDie()];
   s.dice = d;
@@ -328,12 +362,16 @@ function publicState(s) {
     rolledBy: s.rolledBy,
     passed: s.passed,
     lostDice: s.lostDice,
+    opening: s.opening,
+    openingTie: s.openingTie,
+    openLast: s.openLast,
+    openSeq: s.openSeq,
     legal: legalSteps(s),
     targets: legalTargets(s).map(({ from, to, dice, path }) => ({ from, to, dice, path })),
   };
 }
 
 module.exports = {
-  OTHER, posOf, idxOf, newGame, startGame, roll, move, moveTo, undo, endTurn,
+  OTHER, posOf, idxOf, newGame, startGame, startOpening, roll, move, moveTo, undo, endTurn,
   legalSteps, legalTargets, publicState, blockIsLegal,
 };

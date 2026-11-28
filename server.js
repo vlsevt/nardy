@@ -79,7 +79,7 @@ io.on('connection', (socket) => {
     }
     if (color) {
       room.seats[color] = { token, name, online: true };
-      if (room.seats.w && room.seats.b && room.game.phase === 'start') game.startGame(room.game);
+      if (room.seats.w && room.seats.b && room.game.phase === 'start') game.startOpening(room.game);
     }
     socket.emit('joined', { color, token, chat: room.chat });
     broadcast(room);
@@ -97,7 +97,7 @@ io.on('connection', (socket) => {
 
   // NARDY_TEST_DICE=6,6 — только для локальной проверки (на сервере не задаётся)
   const testDice = process.env.NARDY_TEST_DICE ? process.env.NARDY_TEST_DICE.split(',').map(Number) : null;
-  socket.on('roll', () => act((c) => game.roll(room.game, c, testDice)));
+  socket.on('roll', () => act((c) => game.roll(room.game, c, room.game.phase === 'opening' ? null : testDice)));
   socket.on('move', ({ from, to }) => act((c) => game.moveTo(room.game, c, from, to)));
   socket.on('undo', () => act((c) => game.undo(room.game, c)));
   socket.on('endTurn', () => act((c) => game.endTurn(room.game, c)));
@@ -110,7 +110,7 @@ io.on('connection', (socket) => {
       room.score[g.winner] += g.mars ? 2 : 1;
       room.game = game.newGame();
       room.rematch = { w: false, b: false };
-      game.startGame(room.game);
+      game.startOpening(room.game);
     }
     return null;
   }));

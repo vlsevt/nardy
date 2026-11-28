@@ -508,7 +508,7 @@
   let chain = Promise.resolve();
   let busy = false;
   let shown = null; // нарисованная позиция { points, off }
-  let seenMove = null, seenRoll = null;
+  let seenMove = null, seenRoll = null, seenOpen = null;
 
   function onState(s) {
     chain = chain.then(() => handle(s)).catch((e) => { console.error(e); busy = false; render(); });
@@ -520,11 +520,15 @@
     selected = null;
     const g = s.game;
     if (seenMove === null) {
-      seenMove = g.moveSeq; seenRoll = g.rollSeq;
+      seenMove = g.moveSeq; seenRoll = g.rollSeq; seenOpen = g.openSeq;
       render();
       return;
     }
     busy = true;
+    if (g.openSeq > seenOpen) {
+      seenOpen = g.openSeq;
+      await animateOpening(g);
+    }
     const steps = g.lastMove.filter((m) => m.seq > seenMove);
     seenMove = Math.max(seenMove, g.moveSeq);
     if (steps.length && prevShown) await animateSteps(prevShown, steps, g.rolledBy);
@@ -560,6 +564,74 @@
     grp.style.transition = 'opacity .5s';
     setTimeout(() => { grp.style.opacity = '0'; }, 3200);
     setTimeout(() => grp.remove(), 3800);
+  }
+
+  // ---------- Розыгрыш первого хода ----------
+  const who = (c) => (state && state.seats[c] ? state.seats[c].name : NAMES[c]);
+  const openX = (c) => (c === view() ? diceCenter() : boardX() + (flipped ? 485 : 185));
+
+  function banner(title, sub, ms = 3200) {
+    const cx = boardX() + 335;
+    const grp = el('g', { 'pointer-events': 'none' }, $('layerFx'));
+    el('rect', { x: cx - 230, y: 120, width: 460, height: 92, rx: 18, fill: '#1a120c', opacity: 0.92, stroke: '#c9973f', 'stroke-width': 3 }, grp);
+    const t1 = el('text', { x: cx, y: 160, 'text-anchor': 'middle', 'font-size': 26, 'font-weight': 700, fill: '#f6ecd8' }, grp);
+    t1.textContent = title;
+    const t2 = el('text', { x: cx, y: 194, 'text-anchor': 'middle', 'font-size': 18, fill: '#e2b866' }, grp);
+    t2.textContent = sub;
+    grp.style.transition = 'opacity .5s';
+    setTimeout(() => { grp.style.opacity = '0'; }, ms);
+    setTimeout(() => grp.remove(), ms + 600);
+  }
+
+  function openingLabel(parent, c, y = 312) {
+    const label = who(c) + (c === myColor ? ' (вы)' : '');
+    const w = Math.max(70, label.length * 9.5 + 24);
+    el('rect', { x: openX(c) - w / 2, y: y - 19, width: w, height: 28, rx: 14, fill: '#1a120c', opacity: 0.82, stroke: '#c9973f', 'stroke-opacity': 0.5 }, parent);
+    const t = el('text', { x: openX(c), y, 'text-anchor': 'middle', 'font-size': 15, 'font-weight': 700, fill: '#f6ecd8' }, parent);
+    t.textContent = label;
+  }
+
+  async function animateOpening(g) {
+    const L = g.openLast;
+    if (!L) return;
+    const other = L.color === 'w' ? 'b' : 'w';
+    // значение кубика соперника: ещё в розыгрыше, в ничьей или в итоге
+    const otherVal = g.phase === 'opening'
+      ? (g.openingTie ? g.openingTie[other] : g.opening[other])
+      : (g.startRoll ? g.startRoll[other] : null);
+    render({ points: g.points, off: g.off, noDice: true });
+    const layer = $('layerFly');
+    rattle();
+    const t0 = performance.now(), dur = 750;
+    let face = 1, last = 0;
+    const spin = (Math.random() < 0.5 ? -1 : 1) * (540 + Math.random() * 360);
+    const drawFrame = (t) => {
+      layer.textContent = '';
+      for (const c of ['w', 'b']) openingLabel(layer, c);
+      if (otherVal) drawDie(layer, otherVal, openX(other), 260, 44, other, 0, false);
+      const e = 1 - Math.pow(1 - t, 3);
+      const bounce = Math.abs(Math.sin(t * Math.PI * 3)) * 26 * (1 - t);
+      drawDie(layer, t >= 0.85 ? L.value : face, openX(L.color), 260 - bounce, 44, L.color, spin * (1 - e), false, bounce);
+    };
+    await new Promise((resolve) => {
+      function frame(now) {
+        const t = Math.min(1, (now - t0) / dur);
+        if (now - last > 70) { face = 1 + Math.floor(Math.random() * 6); last = now; }
+        drawFrame(t);
+        if (t < 1) requestAnimationFrame(frame); else resolve();
+      }
+      requestAnimationFrame(frame);
+    });
+    // итог розыгрыша: подержать кубики на экране и показать надпись
+    if (g.phase === 'opening' && g.openingTie && g.opening.w === null && g.opening.b === null) {
+      banner(`Ничья: ${g.openingTie.w} и ${g.openingTie.b}`, 'Бросайте кубики ещё раз', 1600);
+      await sleep(1700);
+    } else if (g.phase !== 'opening' && g.startRoll) {
+      const first = g.turn;
+      banner(first === myColor ? 'Вы ходите первым!' : `Первым ходит ${who(first)}`, `${who('w')}: ${g.startRoll.w}  ·  ${who('b')}: ${g.startRoll.b}`, 2400);
+      await sleep(1800);
+    }
+    layer.textContent = '';
   }
 
   async function animateSteps(from, steps, color) {
@@ -787,13 +859,26 @@
     }
 
     const showRollBtn = !override && myTurn() && g.phase === 'roll';
-    if (showRollBtn) drawRollButton(svg);
+    if (!override && g.phase === 'opening') drawOpening(svg, g);
+    else if (showRollBtn) drawRollButton(svg);
     else if (!(override && override.noDice)) drawDice(svg, g);
     if (!override) renderPanel(g);
   }
 
-  function drawRollButton(svg) {
-    const cx = diceCenter();
+  function drawOpening(svg, g) {
+    for (const c of ['w', 'b']) {
+      const v = g.opening[c];
+      openingLabel(svg, c);
+      if (v) drawDie(svg, v, openX(c), 260, 44, c, 0, false);
+      else if (c === myColor) drawRollButton(svg, openX(c));
+      else {
+        const t = el('text', { x: openX(c), y: 266, 'text-anchor': 'middle', 'font-size': 18, 'font-weight': 700, fill: '#2a1a0c', opacity: 0.7 }, svg);
+        t.textContent = '🎲 бросает…';
+      }
+    }
+  }
+
+  function drawRollButton(svg, cx = diceCenter()) {
     const grp = el('g', { class: 'roll-btn', 'data-action': 'roll' }, svg);
     el('rect', { x: cx - 85, y: 236, width: 170, height: 56, rx: 28, fill: '#000', opacity: 0.35 }, grp);
     el('rect', { x: cx - 85, y: 232, width: 170, height: 56, rx: 28, fill: 'url(#btnG)', stroke: '#6b4a14', 'stroke-width': 1.5 }, grp);
@@ -830,19 +915,23 @@
 
     const mine = myTurn();
     const show = (id, on) => $(id).classList.toggle('hidden', !on);
-    show('rollBtn', mine && g.phase === 'roll');
+    show('rollBtn', (mine && g.phase === 'roll') || (g.phase === 'opening' && !!myColor && g.opening[myColor] === null));
     show('undoBtn', mine && g.phase === 'move');
     show('rematchBtn', !!myColor && g.phase === 'over');
     $('undoBtn').disabled = !g.canUndo;
     $('rematchBtn').disabled = !!(myColor && state.rematch[myColor]);
 
     let text;
-    const who = (c) => (state.seats[c] ? state.seats[c].name : NAMES[c]);
     if (g.phase === 'start') {
       text = 'Ждём второго игрока. Отправьте ему ссылку.';
     } else if (g.phase === 'over') {
       text = `🏆 Победил(а) ${who(g.winner)}${g.mars ? ' — марс! (2 очка)' : ' (1 очко)'}.`;
       if (myColor) text += state.rematch[myColor] ? ' Ждём соперника…' : ' Сыграем ещё?';
+    } else if (g.phase === 'opening') {
+      const tie = g.openingTie ? `Ничья (${g.openingTie.w} и ${g.openingTie.b}) — перебрасываем. ` : '';
+      if (!myColor) text = 'Розыгрыш первого хода.';
+      else if (g.opening[myColor] === null) text = tie + 'Бросьте кубик: у кого выпадет больше, тот ходит первым.';
+      else text = `У вас ${g.opening[myColor]}. Ждём броска соперника…`;
     } else if (!myColor) {
       text = `Вы зритель. Ходят ${NAMES[g.turn]} (${who(g.turn)}).`;
     } else if (!mine) {
@@ -860,7 +949,7 @@
       text = `${whom} некуда было сыграть ${g.lostDice.join(', ')} — ${g.lostDice.length === 1 ? 'кубик сгорел' : 'кубики сгорели'}. ` + text;
     }
     if (g.startRoll && !g.dice.length && g.phase === 'roll') {
-      text = `Розыгрыш: белые ${g.startRoll.w}, чёрные ${g.startRoll.b} — начинают ${NAMES[g.turn]}. ` + text;
+      text = `Розыгрыш: ${who('w')} ${g.startRoll.w}, ${who('b')} ${g.startRoll.b} — первым ходит ${who(g.turn)}. ` + text;
     }
     if (myColor) text = `Вы за ${NAMES_ACC[myColor]}. ` + text;
     $('status').textContent = text;
