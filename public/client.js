@@ -68,50 +68,63 @@
     return buf;
   }
 
+  // Пук: последовательность неровных «хлопков» (как вибрация), окрашенная фильтрами.
+  // Каждый раз немного другой: короткий «пырк», длинное «пррр» или с «дребезгом» в конце.
+  function fartBuffer(ctx) {
+    const sr = ctx.sampleRate;
+    const kind = Math.random();
+    const dur = kind < 0.35 ? 0.18 + Math.random() * 0.15 : 0.4 + Math.random() * 0.6;
+    const n = Math.floor(sr * dur);
+    const buf = ctx.createBuffer(1, n, sr);
+    const d = buf.getChannelData(0);
+    const f0 = 70 + Math.random() * 90; // основной тон хлопков
+    const wobRate = 2 + Math.random() * 5, wobPhase = Math.random() * 6.28;
+    const wet = Math.random() * 0.5; // «влажность»
+    let i = 0, walk = 1;
+    while (i < n) {
+      const tt = i / n;
+      walk = Math.min(1.35, Math.max(0.7, walk + (Math.random() - 0.5) * 0.08));
+      // к концу тон падает и хлопки становятся реже и неровнее
+      const tail = tt > 0.65 ? (tt - 0.65) / 0.35 : 0;
+      const f = f0 * walk * (1 + 0.18 * Math.sin(wobRate * 6.28 * tt + wobPhase)) * (1 - 0.45 * tail);
+      const period = Math.max(20, Math.floor((sr / f) * (1 + (Math.random() - 0.5) * (0.25 + tail * 0.6))));
+      const skip = Math.random() < 0.04 + tail * 0.25; // пропуск хлопка — «сбой»
+      const env = Math.min(1, tt / 0.03) * (tt > 0.8 ? Math.pow((1 - tt) / 0.2, 1.5) : 1);
+      const amp = skip ? 0 : env * (0.75 + Math.random() * 0.25);
+      const open = 0.35 + Math.random() * 0.2; // доля «открытой» фазы
+      for (let k = 0; k < period && i < n; k++, i++) {
+        const x = k / period;
+        let v = 0;
+        if (x < open) {
+          const s = Math.sin((Math.PI * x) / open);
+          v = s * s * s;
+        }
+        d[i] = amp * (v - 0.12) + amp * v * wet * (Math.random() * 2 - 1);
+      }
+    }
+    let peak = 0;
+    for (let k = 0; k < n; k++) peak = Math.max(peak, Math.abs(d[k]));
+    if (peak > 0) for (let k = 0; k < n; k++) d[k] /= peak;
+    return buf;
+  }
+
   function fart() {
     const ctx = audio();
     if (!ctx) return;
     const t = ctx.currentTime + 0.01;
-    const dur = 0.25 + Math.random() * 0.35;
-    const base = 65 + Math.random() * 70;
-
-    const osc = ctx.createOscillator();
-    osc.type = 'sawtooth';
-    osc.frequency.setValueAtTime(base * (1.2 + Math.random() * 0.5), t);
-    osc.frequency.exponentialRampToValueAtTime(base * 0.75, t + dur);
-
-    // «дребезг» — быстрая модуляция громкости
-    const flutter = ctx.createGain();
-    flutter.gain.value = 0.55;
-    const lfo = ctx.createOscillator();
-    lfo.type = 'square';
-    lfo.frequency.setValueAtTime(16 + Math.random() * 20, t);
-    lfo.frequency.linearRampToValueAtTime(10 + Math.random() * 10, t + dur);
-    const lfoAmt = ctx.createGain();
-    lfoAmt.gain.value = 0.45;
-    lfo.connect(lfoAmt).connect(flutter.gain);
-
-    const noise = ctx.createBufferSource();
-    noise.buffer = noiseBuffer(ctx, dur);
-    const noiseGain = ctx.createGain();
-    noiseGain.gain.value = 0.35;
-
-    const filt = ctx.createBiquadFilter();
-    filt.type = 'lowpass';
-    filt.frequency.setValueAtTime(700 + Math.random() * 500, t);
-    filt.frequency.exponentialRampToValueAtTime(300, t + dur);
-    filt.Q.value = 5;
-
-    const amp = ctx.createGain();
-    amp.gain.setValueAtTime(0.0001, t);
-    amp.gain.exponentialRampToValueAtTime(0.7, t + 0.02);
-    amp.gain.setValueAtTime(0.7, t + dur * 0.55);
-    amp.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-
-    osc.connect(filt);
-    noise.connect(noiseGain).connect(filt);
-    filt.connect(flutter).connect(amp).connect(ctx.destination);
-    [osc, lfo, noise].forEach((n) => { n.start(t); n.stop(t + dur + 0.05); });
+    const src = ctx.createBufferSource();
+    src.buffer = fartBuffer(ctx);
+    src.playbackRate.value = 0.9 + Math.random() * 0.25;
+    const hp = ctx.createBiquadFilter();
+    hp.type = 'highpass'; hp.frequency.value = 45;
+    const body = ctx.createBiquadFilter(); // «резонанс тела»
+    body.type = 'peaking'; body.frequency.value = 160 + Math.random() * 120; body.Q.value = 1.2; body.gain.value = 8;
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass'; lp.frequency.value = 650 + Math.random() * 600; lp.Q.value = 1.6;
+    const g = ctx.createGain();
+    g.gain.value = 0.9;
+    src.connect(hp).connect(body).connect(lp).connect(g).connect(ctx.destination);
+    src.start(t);
   }
 
   // Стук кубиков
@@ -244,23 +257,24 @@
   // ---------- Геометрия доски ----------
   const view = () => myColor || 'w';
   const posOf = (color, idx) => (color === 'w' ? idx + 1 : ((idx + 12) % 24) + 1);
-  let flipped = localStorage.getItem('nardy-flip') === '1';
+  // Переворот по вертикали: верх и низ меняются местами (дом — справа вверху)
+  let flipped = localStorage.getItem('nardy-vflip') === '1';
   const BW = 670;
-  const boardX = () => (flipped ? 66 : 0);
-  const trayX = () => (flipped ? 0 : 680);
+  const boardX = () => 0;
+  const trayX = () => 680;
   const colX = (c) => boardX() + 20 + c * 50 + (c >= 6 ? 30 : 0);
-  const diceCenter = () => boardX() + (flipped ? 185 : 485);
+  const diceCenter = () => 485;
 
   $('flipBtn').onclick = () => {
     flipped = !flipped;
-    localStorage.setItem('nardy-flip', flipped ? '1' : '0');
+    localStorage.setItem('nardy-vflip', flipped ? '1' : '0');
     if (state && !busy) render();
   };
 
   function slot(idx) {
     const q = posOf(view(), idx);
     const s = q <= 12 ? { top: true, c: 12 - q } : { top: false, c: q - 13 };
-    if (flipped) s.c = 11 - s.c;
+    if (flipped) s.top = !s.top;
     return s;
   }
   function checkerXY(idx, k) {
@@ -269,7 +283,7 @@
     return { x: colX(c) + 25, y: top ? 14 + 23 + kk * 44 : 506 - 23 - kk * 44 };
   }
   function trayXY(color, k) {
-    const top = color !== view();
+    const top = (color !== view()) !== flipped;
     return { x: trayX() + 28, y: top ? 14 + k * 15 + 6 : 506 - 12 - k * 15 + 6 };
   }
 
@@ -476,7 +490,7 @@
       const tip = top ? 230 : 290;
       const base = top ? 14 : 506;
       const tri = `${x + 2},${base} ${x + 48},${base} ${x + 25},${tip}`;
-      const colorIdx = flipped ? 11 - c : c;
+      const colorIdx = c;
       el('polygon', { points: tri, fill: colorIdx % 2 === 0 ? '#8c3b2a' : '#2f4a3d', opacity: last.has(idx) ? 1 : 0.9 }, grp);
       const tgt = tmap.get(idx);
       if (tgt) {
@@ -517,9 +531,9 @@
     const offT = tmap.get('off');
     if (offT || (selected === null && allTargets.has('off'))) {
       const hit = el('g', { class: 'pt', 'data-idx': 'off' }, svg);
-      el('rect', { x: tx + 2, y: 262, width: 52, height: 254, rx: 10, fill: '#6fe08a', opacity: offT ? 0.55 : 0.22, class: offT ? 'src' : '' }, hit);
+      el('rect', { x: tx + 2, y: flipped ? 4 : 262, width: 52, height: 254, rx: 10, fill: '#6fe08a', opacity: offT ? 0.55 : 0.22, class: offT ? 'src' : '' }, hit);
       if (offT && offT.dice.length > 1) {
-        const t = el('text', { x: tx + 28, y: 390, 'text-anchor': 'middle', 'font-size': 12, 'font-weight': 700, fill: '#1d2722', 'pointer-events': 'none' }, hit);
+        const t = el('text', { x: tx + 28, y: flipped ? 134 : 390, 'text-anchor': 'middle', 'font-size': 12, 'font-weight': 700, fill: '#1d2722', 'pointer-events': 'none' }, hit);
         t.textContent = offT.dice.join('+');
       }
     }
