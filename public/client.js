@@ -281,24 +281,25 @@
   // ---------- Геометрия доски ----------
   const view = () => myColor || 'w';
   const posOf = (color, idx) => (color === 'w' ? idx + 1 : ((idx + 12) % 24) + 1);
-  // Переворот по вертикали: верх и низ меняются местами (дом — справа вверху)
-  let flipped = localStorage.getItem('nardy-vflip') === '1';
+  // Поворот доски на 180°: белые и чёрные меняются местами (как пересесть на другую
+  // сторону стола). Направление хода при этом не меняется.
+  let flipped = localStorage.getItem('nardy-rot') === '1';
   const BW = 670;
-  const boardX = () => 0;
-  const trayX = () => 680;
+  const boardX = () => (flipped ? 66 : 0);
+  const trayX = () => (flipped ? 0 : 680);
   const colX = (c) => boardX() + 20 + c * 50 + (c >= 6 ? 30 : 0);
-  const diceCenter = () => 485;
+  const diceCenter = () => boardX() + (flipped ? 185 : 485);
 
   $('flipBtn').onclick = () => {
     flipped = !flipped;
-    localStorage.setItem('nardy-vflip', flipped ? '1' : '0');
+    localStorage.setItem('nardy-rot', flipped ? '1' : '0');
     if (state && !busy) render();
   };
 
   function slot(idx) {
     const q = posOf(view(), idx);
     const s = q <= 12 ? { top: true, c: 12 - q } : { top: false, c: q - 13 };
-    if (flipped) s.top = !s.top;
+    if (flipped) { s.top = !s.top; s.c = 11 - s.c; }
     return s;
   }
   function checkerXY(idx, k) {
@@ -546,7 +547,7 @@
       const tip = top ? 230 : 290;
       const base = top ? 14 : 506;
       const tri = `${x + 2},${base} ${x + 48},${base} ${x + 25},${tip}`;
-      const colorIdx = c;
+      const colorIdx = flipped ? 11 - c : c;
       el('polygon', { points: tri, fill: colorIdx % 2 === 0 ? '#8c3b2a' : '#2f4a3d', opacity: last.has(idx) ? 1 : 0.9 }, grp);
       const tgt = tmap.get(idx);
       if (tgt) {
