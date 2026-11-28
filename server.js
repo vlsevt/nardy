@@ -91,6 +91,15 @@ io.on('connection', (socket) => {
     if (!color) return socket.emit('fail', 'Вы зритель');
     const err = fn(color);
     if (err) socket.emit('fail', err);
+    // NARDY_TEST_ENDGAME=1 — только для локальной проверки: партия сразу у финиша
+    if (process.env.NARDY_TEST_ENDGAME && room.game.phase === 'roll' && !room.game._endgame) {
+      const g = room.game;
+      g._endgame = true;
+      g.points = g.points.map(() => ({ color: null, count: 0 }));
+      g.points[23] = { color: 'w', count: 1 };
+      g.points[11] = { color: 'b', count: 1 };
+      g.off = { w: 14, b: 14 };
+    }
     room.touched = Date.now();
     broadcast(room);
   }

@@ -6,7 +6,7 @@
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
   // Наборы фишек. base — материал ободка и шашек в лотке; sound — свой звук хода (иначе стук);
-  // roll — свой звук броска кубиков (вместо стука); doubles — 6 звуков для дублей 1-1 … 6-6 (играют при выпадении дубля и на каждый прыжок в этот ход)
+  // roll — свой звук броска кубиков (вместо стука); win — звук победы; flag — флаг на экране при победе; doubles — 6 звуков для дублей 1-1 … 6-6 (играют при выпадении дубля и на каждый прыжок в этот ход)
   const SKINS = {
     white: { name: 'Белые', base: 'w' },
     black: { name: 'Чёрные', base: 'b' },
@@ -14,10 +14,13 @@
       name: 'Путин', base: 'b', img: '/skins/putin.png', sound: '/skins/putin.mp3',
       roll: '/skins/putin/roll.mp3', // свой звук любого броска кубиков вместо стука
       doubles: [1, 2, 3, 4, 5, 6].map((n) => `/skins/putin/d${n}.mp3`),
+      win: '/skins/putin/win.mp3', flag: 'ru',
     },
     trump: {
       name: 'Трамп', base: 'w', img: '/skins/trump.png', sound: '/skins/trump.mp3',
+      roll: '/skins/trump/roll.mp3',
       doubles: [1, 2, 3, 4, 5, 6].map((n) => `/skins/trump/d${n}.mp3`),
+      win: '/skins/trump/win.mp3', flag: 'us',
     },
   };
 
@@ -145,6 +148,7 @@
     for (const k in SKINS) {
       if (SKINS[k].sound) loadSkinSound(SKINS[k].sound);
       if (SKINS[k].roll) loadSkinSound(SKINS[k].roll);
+      if (SKINS[k].win) loadSkinSound(SKINS[k].win);
       for (const u of SKINS[k].doubles || []) if (u) loadSkinSound(u);
     }
   }
@@ -576,6 +580,7 @@
 
   async function handle(s) {
     const prevShown = shown;
+    const prevPhase = state ? state.game.phase : null;
     state = s;
     selected = null;
     const g = s.game;
@@ -598,6 +603,7 @@
     }
     busy = false;
     render();
+    if (g.phase === 'over' && prevPhase && prevPhase !== 'over') celebrate(g.winner);
     const lostKey = g.rollSeq + ':' + g.lostDice.join(',');
     if (g.phase === 'roll' && g.lostDice.length && lostKey !== shownLost) {
       shownLost = lostKey;
@@ -624,6 +630,87 @@
     grp.style.transition = 'opacity .5s';
     setTimeout(() => { grp.style.opacity = '0'; }, 3200);
     setTimeout(() => grp.remove(), 3800);
+  }
+
+  // ---------- Победа: звук набора и развевающийся флаг ----------
+  function drawFlag(kind, w) {
+    const h = kind === 'us' ? Math.round(w * 10 / 19) : Math.round(w * 2 / 3);
+    const cv = document.createElement('canvas');
+    cv.width = w; cv.height = h;
+    const c = cv.getContext('2d');
+    if (kind === 'ru') {
+      ['#ffffff', '#0039a6', '#d52b1e'].forEach((col, i) => { c.fillStyle = col; c.fillRect(0, (i * h) / 3, w, h / 3 + 1); });
+    } else {
+      const sh = h / 13;
+      for (let i = 0; i < 13; i++) { c.fillStyle = i % 2 ? '#ffffff' : '#b22234'; c.fillRect(0, i * sh, w, sh + 1); }
+      const cw = w * 0.4, ch = sh * 7;
+      c.fillStyle = '#3c3b6e'; c.fillRect(0, 0, cw, ch);
+      const star = (x, y, r) => {
+        c.beginPath();
+        for (let k = 0; k < 10; k++) {
+          const rr = k % 2 ? r * 0.4 : r, a = -Math.PI / 2 + (k * Math.PI) / 5;
+          c.lineTo(x + Math.cos(a) * rr, y + Math.sin(a) * rr);
+        }
+        c.closePath(); c.fill();
+      };
+      c.fillStyle = '#ffffff';
+      for (let row = 0; row < 9; row++) {
+        const n = row % 2 ? 5 : 6;
+        for (let k = 0; k < n; k++) {
+          const x = (cw / 12) * (row % 2 ? 2 + k * 2 : 1 + k * 2);
+          const y = (ch / 10) * (row + 1);
+          star(x, y, ch * 0.035);
+        }
+      }
+    }
+    return cv;
+  }
+
+  function celebrate(winner) {
+    const sk = SKINS[skinOf(winner)];
+    if (sk.win) { loadSkinSound(sk.win); playUrl(sk.win) || setTimeout(() => playUrl(sk.win), 400); }
+    if (!sk.flag) return;
+    const ov = document.createElement('div');
+    ov.className = 'win-overlay';
+    const cv = document.createElement('canvas');
+    const label = document.createElement('div');
+    label.className = 'win-label';
+    label.textContent = `🏆 Победа: ${who(winner)}`;
+    ov.append(cv, label);
+    document.body.append(ov);
+    const close = () => { ov.classList.add('hide'); setTimeout(() => ov.remove(), 600); };
+    ov.onclick = close;
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    const fw = Math.min(window.innerWidth * 0.8, 900);
+    const flag = drawFlag(sk.flag, Math.round(fw * dpr));
+    const fh = flag.height / dpr;
+    const amp = fw * 0.035;
+    cv.width = Math.round((fw + 40) * dpr); cv.height = Math.round((fh + amp * 2 + 40) * dpr);
+    cv.style.width = fw + 40 + 'px'; cv.style.height = fh + amp * 2 + 40 + 'px';
+    const ctx = cv.getContext('2d');
+    const slice = Math.max(2, Math.round(3 * dpr));
+    const t0 = performance.now();
+    function frame(now) {
+      if (!ov.isConnected) return;
+      const t = (now - t0) / 1000;
+      ctx.clearRect(0, 0, cv.width, cv.height);
+      // древко
+      ctx.fillStyle = '#6b4a2a';
+      ctx.fillRect(2 * dpr, 4 * dpr, 10 * dpr, cv.height - 8 * dpr);
+      for (let x = 0; x < flag.width; x += slice) {
+        const k = x / flag.width; // у древка колышется меньше
+        const phase = k * 9 - t * 6;
+        const dy = Math.sin(phase) * amp * dpr * (0.25 + k);
+        const shade = Math.cos(phase) * 0.22 * (0.3 + k);
+        const dx = 14 * dpr + x;
+        ctx.drawImage(flag, x, 0, slice, flag.height, dx, (amp + 20) * dpr + dy, slice + 1, flag.height);
+        ctx.fillStyle = shade > 0 ? `rgba(255,255,255,${shade * 0.6})` : `rgba(0,0,0,${-shade})`;
+        ctx.fillRect(dx, (amp + 20) * dpr + dy, slice + 1, flag.height);
+      }
+      requestAnimationFrame(frame);
+    }
+    requestAnimationFrame(frame);
+    setTimeout(close, 6000);
   }
 
   // ---------- Розыгрыш первого хода ----------
