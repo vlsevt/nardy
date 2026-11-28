@@ -139,3 +139,15 @@ test('ход на сумму отменяется целиком', () => {
   assert.equal(s.points[0].count, 15);
   assert.equal(s.remaining.length, 4);
 });
+
+test('сгоревшие кубики запоминаются (первый ход 6-6)', () => {
+  const s = g.newGame();
+  s.turn = 'w'; s.phase = 'roll';
+  g.roll(s, 'w', [6, 6]);
+  g.moveTo(s, 'w', 0, 6);
+  g.moveTo(s, 'w', 0, 6);
+  assert.equal(s.turn, 'b');
+  assert.deepEqual(s.lostDice, [6, 6]);
+  g.roll(s, 'b', [1, 2]);
+  assert.deepEqual(s.lostDice, []);
+});

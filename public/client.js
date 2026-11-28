@@ -326,9 +326,32 @@
     }
     busy = false;
     render();
-    if (g.passed && g.rollSeq === seenRoll && g.phase === 'roll' && g.rolledBy === myColor && !g.lastMove.length) {
-      toast('Нет возможных ходов — ход переходит сопернику');
+    const lostKey = g.rollSeq + ':' + g.lostDice.join(',');
+    if (g.phase === 'roll' && g.lostDice.length && lostKey !== shownLost) {
+      shownLost = lostKey;
+      noMovesBanner(g);
     }
+  }
+  let shownLost = null;
+
+  // Надпись по центру доски: больше нет доступных ходов
+  function noMovesBanner(g) {
+    const mine = g.rolledBy === myColor;
+    const name = state.seats[g.rolledBy] ? state.seats[g.rolledBy].name : NAMES[g.rolledBy];
+    const title = g.passed
+      ? (mine ? 'У вас нет доступных ходов' : `${name}: нет доступных ходов`)
+      : (mine ? 'Больше нет доступных ходов' : `${name}: больше нет ходов`);
+    const sub = `${g.lostDice.length === 1 ? 'Сгорел кубик' : 'Сгорели кубики'}: ${g.lostDice.join(', ')} — ход переходит`;
+    const layer = $('layerFx');
+    const grp = el('g', { 'pointer-events': 'none' }, layer);
+    el('rect', { x: 105, y: 205, width: 460, height: 110, rx: 18, fill: '#1d2722', opacity: 0.93, stroke: '#c9973f', 'stroke-width': 3 }, grp);
+    const t1 = el('text', { x: 335, y: 252, 'text-anchor': 'middle', 'font-size': 26, 'font-weight': 700, fill: '#f1ece2' }, grp);
+    t1.textContent = '🚫 ' + title;
+    const t2 = el('text', { x: 335, y: 290, 'text-anchor': 'middle', 'font-size': 18, fill: '#dcaa52' }, grp);
+    t2.textContent = sub;
+    grp.style.transition = 'opacity .5s';
+    setTimeout(() => { grp.style.opacity = '0'; }, 3200);
+    setTimeout(() => grp.remove(), 3800);
   }
 
   async function animateSteps(from, steps, color) {
@@ -605,8 +628,9 @@
         : 'Куда поставить? Можно сразу на сумму кубиков.';
       if (g.canUndo) text += ' Шаг можно отменить.';
     }
-    if (g.passed && g.phase === 'roll' && g.rolledBy && g.rolledBy !== g.turn) {
-      text = `У ${g.rolledBy === myColor ? 'вас' : who(g.rolledBy)} не было ходов — ход перешёл. ` + text;
+    if (g.phase === 'roll' && g.lostDice && g.lostDice.length && g.rolledBy && g.rolledBy !== g.turn) {
+      const whom = g.rolledBy === myColor ? 'Вам' : who(g.rolledBy) + ':';
+      text = `${whom} некуда было сыграть ${g.lostDice.join(', ')} — ${g.lostDice.length === 1 ? 'кубик сгорел' : 'кубики сгорели'}. ` + text;
     }
     if (g.startRoll && !g.dice.length && g.phase === 'roll') {
       text = `Розыгрыш: белые ${g.startRoll.w}, чёрные ${g.startRoll.b} — начинают ${NAMES[g.turn]}. ` + text;

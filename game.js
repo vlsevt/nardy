@@ -42,6 +42,7 @@ function newGame() {
     rollSeq: 0, // номер броска (для анимации кубиков)
     rolledBy: null,
     passed: false, // ход пропущен: не было ни одного возможного хода
+    lostDice: [],
   };
 }
 
@@ -207,6 +208,7 @@ function roll(s, color, forced) {
   s.rollSeq++;
   s.rolledBy = color;
   s.passed = false;
+  s.lostDice = [];
   if (legalSteps(s).length === 0) {
     s.passed = true;
     finishTurn(s, color);
@@ -216,6 +218,7 @@ function roll(s, color, forced) {
 
 // Передать ход сопернику (кубики и последний ход остаются на экране)
 function finishTurn(s, color) {
+  s.lostDice = [...s.remaining]; // кубики, которые некуда было сыграть
   s.firstTurn[color] = false;
   s.turn = OTHER[color];
   s.phase = 'roll';
@@ -324,6 +327,7 @@ function publicState(s) {
     rollSeq: s.rollSeq,
     rolledBy: s.rolledBy,
     passed: s.passed,
+    lostDice: s.lostDice,
     legal: legalSteps(s),
     targets: legalTargets(s).map(({ from, to, dice, path }) => ({ from, to, dice, path })),
   };

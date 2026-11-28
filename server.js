@@ -95,7 +95,9 @@ io.on('connection', (socket) => {
     broadcast(room);
   }
 
-  socket.on('roll', () => act((c) => game.roll(room.game, c)));
+  // NARDY_TEST_DICE=6,6 — только для локальной проверки (на сервере не задаётся)
+  const testDice = process.env.NARDY_TEST_DICE ? process.env.NARDY_TEST_DICE.split(',').map(Number) : null;
+  socket.on('roll', () => act((c) => game.roll(room.game, c, testDice)));
   socket.on('move', ({ from, to }) => act((c) => game.moveTo(room.game, c, from, to)));
   socket.on('undo', () => act((c) => game.undo(room.game, c)));
   socket.on('endTurn', () => act((c) => game.endTurn(room.game, c)));
