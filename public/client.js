@@ -6,7 +6,7 @@
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
   const params = new URLSearchParams(location.search);
-  let code = (params.get('room') || '').toUpperCase();
+  const code = (params.get('room') || '').toUpperCase();
   let myColor = null;
   let state = null;
   let selected = null; // индекс пункта, откуда ходим
@@ -45,7 +45,7 @@
   });
   $('installClose').onclick = () => $('installModal').classList.add('hidden');
 
-  // ---------- Звук (синтез прямо в браузере, без файлов) ----------
+  // ---------- Звук: стук шашки и кубиков по деревянной доске ----------
   let muted = localStorage.getItem('nardy-mute') === '1';
   let actx = null;
   function audio() {
@@ -57,118 +57,66 @@
     } catch { return null; }
   }
   // iOS разрешает звук только после первого касания
-  const unlock = () => { const c = audio(); loadFart(); if (c) { const b = c.createBuffer(1, 1, 22050); const s = c.createBufferSource(); s.buffer = b; s.connect(c.destination); s.start(0); } };
+  const unlock = () => { const c = audio(); if (c) { const b = c.createBuffer(1, 1, 22050); const s = c.createBufferSource(); s.buffer = b; s.connect(c.destination); s.start(0); } };
   window.addEventListener('pointerdown', unlock, { once: true });
   window.addEventListener('touchend', unlock, { once: true });
 
-  function noiseBuffer(ctx, dur) {
-    const buf = ctx.createBuffer(1, Math.ceil(ctx.sampleRate * dur), ctx.sampleRate);
-    const d = buf.getChannelData(0);
-    for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
-    return buf;
-  }
-
-  // Пук: последовательность неровных «хлопков» (как вибрация), окрашенная фильтрами.
-  // Каждый раз немного другой: короткий «пырк», длинное «пррр» или с «дребезгом» в конце.
-  function fartBuffer(ctx) {
-    const sr = ctx.sampleRate;
-    const kind = Math.random();
-    const dur = kind < 0.35 ? 0.18 + Math.random() * 0.15 : 0.4 + Math.random() * 0.6;
-    const n = Math.floor(sr * dur);
-    const buf = ctx.createBuffer(1, n, sr);
-    const d = buf.getChannelData(0);
-    const f0 = 70 + Math.random() * 90; // основной тон хлопков
-    const wobRate = 2 + Math.random() * 5, wobPhase = Math.random() * 6.28;
-    const wet = Math.random() * 0.5; // «влажность»
-    let i = 0, walk = 1;
-    while (i < n) {
-      const tt = i / n;
-      walk = Math.min(1.35, Math.max(0.7, walk + (Math.random() - 0.5) * 0.08));
-      // к концу тон падает и хлопки становятся реже и неровнее
-      const tail = tt > 0.65 ? (tt - 0.65) / 0.35 : 0;
-      const f = f0 * walk * (1 + 0.18 * Math.sin(wobRate * 6.28 * tt + wobPhase)) * (1 - 0.45 * tail);
-      const period = Math.max(20, Math.floor((sr / f) * (1 + (Math.random() - 0.5) * (0.25 + tail * 0.6))));
-      const skip = Math.random() < 0.04 + tail * 0.25; // пропуск хлопка — «сбой»
-      const env = Math.min(1, tt / 0.03) * (tt > 0.8 ? Math.pow((1 - tt) / 0.2, 1.5) : 1);
-      const amp = skip ? 0 : env * (0.75 + Math.random() * 0.25);
-      const open = 0.35 + Math.random() * 0.2; // доля «открытой» фазы
-      for (let k = 0; k < period && i < n; k++, i++) {
-        const x = k / period;
-        let v = 0;
-        if (x < open) {
-          const s = Math.sin((Math.PI * x) / open);
-          v = s * s * s;
-        }
-        d[i] = amp * (v - 0.12) + amp * v * wet * (Math.random() * 2 - 1);
-      }
+  let noiseCache = null;
+  function noise(ctx) {
+    if (!noiseCache) {
+      noiseCache = ctx.createBuffer(1, Math.ceil(ctx.sampleRate * 0.3), ctx.sampleRate);
+      const d = noiseCache.getChannelData(0);
+      for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
     }
-    let peak = 0;
-    for (let k = 0; k < n; k++) peak = Math.max(peak, Math.abs(d[k]));
-    if (peak > 0) for (let k = 0; k < n; k++) d[k] /= peak;
-    return buf;
+    return noiseCache;
   }
 
-  // Записанный звук пука (public/fart.mp3); пока не загрузился — синтез
-  let fartSample = null, fartLoading = false;
-  function loadFart() {
-    const ctx = audio();
-    if (!ctx || fartSample || fartLoading) return;
-    fartLoading = true;
-    fetch('/fart.mp3').then((r) => r.arrayBuffer())
-      .then((ab) => new Promise((res, rej) => ctx.decodeAudioData(ab, res, rej)))
-      .then((buf) => { fartSample = buf; })
-      .catch(() => { fartLoading = false; });
-  }
-
-  // rate — высота: 1 = как в записи, больше — выше
-  function fart(rate = 1) {
+  // Короткий «тук»: щелчок поверхности + отклик шашки + гул деревянной доски
+  function knock(when = 0, opt = {}) {
     const ctx = audio();
     if (!ctx) return;
-    loadFart();
-    if (fartSample) {
-      const src = ctx.createBufferSource();
-      src.buffer = fartSample;
-      src.playbackRate.value = rate;
-      const g = ctx.createGain();
-      g.gain.value = 0.9;
-      src.connect(g).connect(ctx.destination);
-      src.start(ctx.currentTime + 0.01);
-      return;
-    }
-    const t = ctx.currentTime + 0.01;
-    const src = ctx.createBufferSource();
-    src.buffer = fartBuffer(ctx);
-    src.playbackRate.value = (0.9 + Math.random() * 0.25) * rate;
-    const hp = ctx.createBiquadFilter();
-    hp.type = 'highpass'; hp.frequency.value = 45;
-    const body = ctx.createBiquadFilter(); // «резонанс тела»
-    body.type = 'peaking'; body.frequency.value = 160 + Math.random() * 120; body.Q.value = 1.2; body.gain.value = 8;
-    const lp = ctx.createBiquadFilter();
-    lp.type = 'lowpass'; lp.frequency.value = 650 + Math.random() * 600; lp.Q.value = 1.6;
-    const g = ctx.createGain();
-    g.gain.value = 0.9;
-    src.connect(hp).connect(body).connect(lp).connect(g).connect(ctx.destination);
-    src.start(t);
+    const t = ctx.currentTime + 0.005 + when;
+    const vol = (opt.vol || 1) * (0.85 + Math.random() * 0.3);
+    const pitch = (opt.pitch || 1) * (0.93 + Math.random() * 0.14);
+    const out = ctx.createGain();
+    out.gain.value = 0.8 * vol;
+    out.connect(ctx.destination);
+
+    const click = ctx.createBufferSource();
+    click.buffer = noise(ctx);
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass'; bp.frequency.value = 2600 * pitch; bp.Q.value = 0.9;
+    const cg = ctx.createGain();
+    cg.gain.setValueAtTime(0.9, t);
+    cg.gain.exponentialRampToValueAtTime(0.001, t + 0.022);
+    click.connect(bp).connect(cg).connect(out);
+    click.start(t, Math.random() * 0.2, 0.04);
+
+    const body = ctx.createOscillator();
+    body.type = 'sine';
+    body.frequency.setValueAtTime(520 * pitch, t);
+    body.frequency.exponentialRampToValueAtTime(260 * pitch, t + 0.05);
+    const bg = ctx.createGain();
+    bg.gain.setValueAtTime(0.0001, t);
+    bg.gain.exponentialRampToValueAtTime(0.45, t + 0.003);
+    bg.gain.exponentialRampToValueAtTime(0.001, t + 0.08);
+    body.connect(bg).connect(out);
+    body.start(t); body.stop(t + 0.1);
+
+    const res = ctx.createBufferSource();
+    res.buffer = noise(ctx);
+    const rf = ctx.createBiquadFilter();
+    rf.type = 'bandpass'; rf.frequency.value = 170 * pitch; rf.Q.value = 7;
+    const rg = ctx.createGain();
+    rg.gain.setValueAtTime(1.6, t);
+    rg.gain.exponentialRampToValueAtTime(0.001, t + 0.14);
+    res.connect(rf).connect(rg).connect(out);
+    res.start(t, Math.random() * 0.1, 0.16);
   }
 
-  // Стук кубиков
+  // Кубики: серия лёгких стуков
   function rattle() {
-    const ctx = audio();
-    if (!ctx) return;
-    for (let i = 0; i < 6; i++) {
-      const t = ctx.currentTime + i * 0.08 + Math.random() * 0.03;
-      const src = ctx.createBufferSource();
-      src.buffer = noiseBuffer(ctx, 0.04);
-      const f = ctx.createBiquadFilter();
-      f.type = 'bandpass';
-      f.frequency.value = 1800 + Math.random() * 1500;
-      f.Q.value = 3;
-      const g = ctx.createGain();
-      g.gain.setValueAtTime(0.5, t);
-      g.gain.exponentialRampToValueAtTime(0.001, t + 0.04);
-      src.connect(f).connect(g).connect(ctx.destination);
-      src.start(t);
-    }
+    for (let i = 0; i < 7; i++) knock(i * 0.07 + Math.random() * 0.03, { vol: 0.35 + Math.random() * 0.25, pitch: 1.5 + Math.random() * 0.4 });
   }
 
   function updateSoundBtn() { $('soundBtn').textContent = muted ? '🔇 Звук' : '🔊 Звук'; }
@@ -176,7 +124,7 @@
     muted = !muted;
     localStorage.setItem('nardy-mute', muted ? '1' : '0');
     updateSoundBtn();
-    if (!muted) fart();
+    if (!muted) knock();
   };
   updateSoundBtn();
 
@@ -215,6 +163,7 @@
   }
 
   // ---------- Подключение ----------
+  document.body.classList.add('in-game');
   $('gameView').classList.remove('hidden');
   $('shareInput').value = location.origin + '/?room=' + code;
   $('copyBtn').onclick = () => {
@@ -226,7 +175,6 @@
     $('shareBtn').classList.remove('hidden');
     $('shareBtn').onclick = () => navigator.share({ title: 'Длинные нарды', text: 'Сыграем в нарды?', url: $('shareInput').value }).catch(() => {});
   }
-  // Подсказка повернуть телефон
   const portraitPhone = () => isTouch && matchMedia('(orientation: portrait) and (max-width: 600px)').matches;
   if (portraitPhone() && localStorage.getItem('nardy-rotate-hint') !== '0') $('rotateHint').classList.remove('hidden');
   $('rotateClose').onclick = () => { $('rotateHint').classList.add('hidden'); localStorage.setItem('nardy-rotate-hint', '0'); };
@@ -243,6 +191,7 @@
     localStorage.setItem(tokenKey, d.token);
     $('chatLog').textContent = '';
     d.chat.forEach(addChat);
+    drawStatic();
   });
   socket.on('state', onState);
   socket.on('fail', (m) => toast(m));
@@ -281,18 +230,19 @@
   // ---------- Геометрия доски ----------
   const view = () => myColor || 'w';
   const posOf = (color, idx) => (color === 'w' ? idx + 1 : ((idx + 12) % 24) + 1);
-  // Поворот доски на 180°: белые и чёрные меняются местами (как пересесть на другую
-  // сторону стола). Направление хода при этом не меняется.
+  // Поворот доски на 180°: белые и чёрные меняются местами. Направление хода не меняется.
   let flipped = localStorage.getItem('nardy-rot') === '1';
-  const BW = 670;
+  const W = 736, H = 520, BW = 670;
   const boardX = () => (flipped ? 66 : 0);
   const trayX = () => (flipped ? 0 : 680);
   const colX = (c) => boardX() + 20 + c * 50 + (c >= 6 ? 30 : 0);
   const diceCenter = () => boardX() + (flipped ? 185 : 485);
+  const colorIdxOf = (c) => (flipped ? 11 - c : c);
 
   $('flipBtn').onclick = () => {
     flipped = !flipped;
     localStorage.setItem('nardy-rot', flipped ? '1' : '0');
+    drawStatic();
     if (state && !busy) render();
   };
 
@@ -302,14 +252,15 @@
     if (flipped) { s.top = !s.top; s.c = 11 - s.c; }
     return s;
   }
-  function checkerXY(idx, k) {
+  // Центр k-й шашки из n на пункте. Больше пяти — стопка сжимается, видны все шашки.
+  function checkerXY(idx, k, n) {
     const { top, c } = slot(idx);
-    const kk = Math.min(k, 4);
-    return { x: colX(c) + 25, y: top ? 14 + 23 + kk * 44 : 506 - 23 - kk * 44 };
+    const sp = n <= 5 ? 44 : 176 / (n - 1);
+    return { x: colX(c) + 25, y: top ? 37 + k * sp : 483 - k * sp };
   }
   function trayXY(color, k) {
     const top = (color !== view()) !== flipped;
-    return { x: trayX() + 28, y: top ? 14 + k * 15 + 6 : 506 - 12 - k * 15 + 6 };
+    return { x: trayX() + 28, y: top ? 20 + k * 15 : 500 - k * 15 };
   }
 
   function el(tag, attrs, parent) {
@@ -320,6 +271,206 @@
   }
 
   function myTurn() { return state && myColor && state.game.turn === myColor; }
+
+  // ---------- Реалистичная доска: текстура дерева рисуется один раз в canvas ----------
+  function hash(x, y) {
+    let h = (x * 374761393 + y * 668265263) | 0;
+    h = Math.imul(h ^ (h >>> 13), 1274126177);
+    return ((h ^ (h >>> 16)) >>> 0) / 4294967295;
+  }
+  function vnoise(x, y) {
+    const xi = Math.floor(x), yi = Math.floor(y);
+    const xf = x - xi, yf = y - yi;
+    const u = xf * xf * (3 - 2 * xf), v = yf * yf * (3 - 2 * yf);
+    const a = hash(xi, yi), b = hash(xi + 1, yi), c = hash(xi, yi + 1), d = hash(xi + 1, yi + 1);
+    return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
+  }
+  function fbm(x, y) {
+    let s = 0, a = 0.5, f = 1;
+    for (let o = 0; o < 4; o++) { s += a * vnoise(x * f, y * f); f *= 2; a *= 0.5; }
+    return s;
+  }
+  // Текстура древесины: волокна вдоль x, с волнистостью и мелким шумом
+  function woodTexture(w, h, light, dark, seed, stretch = 1) {
+    const cv = document.createElement('canvas');
+    cv.width = w; cv.height = h;
+    const cx = cv.getContext('2d');
+    const img = cx.createImageData(w, h);
+    const d = img.data;
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const n = fbm((x + seed) * 0.006 / stretch, (y + seed) * 0.05);
+        let t = (Math.sin(y * 0.16 + n * 16 + Math.sin(x * 0.004 + seed) * 2) + 1) / 2;
+        t = Math.pow(t, 2.2) * 0.55 + n * 0.45;
+        const fine = (hash(x + seed, y) - 0.5) * 10;
+        const i = (y * w + x) * 4;
+        d[i] = light[0] + (dark[0] - light[0]) * t + fine;
+        d[i + 1] = light[1] + (dark[1] - light[1]) * t + fine;
+        d[i + 2] = light[2] + (dark[2] - light[2]) * t + fine;
+        d[i + 3] = 255;
+      }
+    }
+    cx.putImageData(img, 0, 0);
+    return cv;
+  }
+  let textures = null;
+  function getTextures() {
+    if (!textures) {
+      textures = {
+        frame: woodTexture(W, H, [92, 52, 28], [38, 18, 8], 11, 1.2), // орех
+        field: woodTexture(W, H, [226, 190, 140], [176, 128, 78], 97, 1.6), // светлый дуб
+      };
+    }
+    return textures;
+  }
+
+  function roundRect(cx, x, y, w, h, r) {
+    cx.beginPath();
+    cx.moveTo(x + r, y);
+    cx.arcTo(x + w, y, x + w, y + h, r);
+    cx.arcTo(x + w, y + h, x, y + h, r);
+    cx.arcTo(x, y + h, x, y, r);
+    cx.arcTo(x, y, x + w, y, r);
+    cx.closePath();
+  }
+
+  function drawStatic() {
+    const S = 2; // чёткость
+    const cv = document.createElement('canvas');
+    cv.width = W * S; cv.height = H * S;
+    const cx = cv.getContext('2d');
+    cx.scale(S, S);
+    const t = getTextures();
+    const bx = boardX(), tx = trayX();
+
+    // Рама из ореха
+    cx.save();
+    cx.shadowColor = 'rgba(0,0,0,0.55)'; cx.shadowBlur = 18; cx.shadowOffsetY = 6;
+    roundRect(cx, bx + 2, 2, BW - 4, H - 4, 16); cx.fillStyle = '#3a2112'; cx.fill();
+    cx.restore();
+    cx.save(); roundRect(cx, bx + 2, 2, BW - 4, H - 4, 16); cx.clip(); cx.drawImage(t.frame, 0, 0);
+    const bev = cx.createLinearGradient(bx, 0, bx + BW, H);
+    bev.addColorStop(0, 'rgba(255,220,170,0.18)'); bev.addColorStop(0.5, 'rgba(0,0,0,0)'); bev.addColorStop(1, 'rgba(0,0,0,0.35)');
+    cx.fillStyle = bev; cx.fillRect(bx, 0, BW, H);
+    cx.restore();
+
+    // Игровое поле (две половины) — светлое дерево
+    for (const [x0, w0] of [[bx + 14, 306], [bx + 350, 306]]) {
+      cx.save();
+      roundRect(cx, x0, 14, w0, 492, 4); cx.clip();
+      cx.drawImage(t.field, 0, 0);
+      // Треугольники (пункты): инкрустация красным деревом и эбеном
+      for (let c = 0; c < 12; c++) {
+        const x = colX(c);
+        if (x < x0 || x >= x0 + w0) continue;
+        const red = colorIdxOf(c) % 2 === 0;
+        for (const top of [true, false]) {
+          const base = top ? 14 : 506, tip = top ? 228 : 292;
+          const g = cx.createLinearGradient(0, base, 0, tip);
+          if (red) { g.addColorStop(0, 'rgba(110,22,14,0.95)'); g.addColorStop(1, 'rgba(160,52,32,0.9)'); }
+          else { g.addColorStop(0, 'rgba(22,28,22,0.95)'); g.addColorStop(1, 'rgba(52,66,52,0.9)'); }
+          cx.beginPath(); cx.moveTo(x + 3, base); cx.lineTo(x + 47, base); cx.lineTo(x + 25, tip); cx.closePath();
+          cx.fillStyle = g; cx.fill();
+          cx.save(); cx.clip(); cx.globalAlpha = 0.18; cx.globalCompositeOperation = 'overlay'; cx.drawImage(t.frame, 0, 0); cx.restore();
+          cx.beginPath(); cx.moveTo(x + 3, base); cx.lineTo(x + 47, base); cx.lineTo(x + 25, tip); cx.closePath();
+          cx.strokeStyle = 'rgba(255,225,170,0.35)'; cx.lineWidth = 1; cx.stroke();
+        }
+      }
+      // внутренняя тень от рамы
+      const sh = 12;
+      const sides = [
+        [x0, 14, w0, sh, 0, 14, 0, 14 + sh],
+        [x0, 506 - sh, w0, sh, 0, 506, 0, 506 - sh],
+        [x0, 14, sh, 492, x0, 0, x0 + sh, 0],
+        [x0 + w0 - sh, 14, sh, 492, x0 + w0, 0, x0 + w0 - sh, 0],
+      ];
+      for (const [rx, ry, rw, rh, gx0, gy0, gx1, gy1] of sides) {
+        const g = cx.createLinearGradient(gx0, gy0, gx1, gy1);
+        g.addColorStop(0, 'rgba(0,0,0,0.45)'); g.addColorStop(1, 'rgba(0,0,0,0)');
+        cx.fillStyle = g; cx.fillRect(rx, ry, rw, rh);
+      }
+      // лёгкий лак
+      const gl = cx.createLinearGradient(x0, 14, x0 + w0, 506);
+      gl.addColorStop(0, 'rgba(255,255,255,0.08)'); gl.addColorStop(0.45, 'rgba(255,255,255,0)'); gl.addColorStop(1, 'rgba(0,0,0,0.12)');
+      cx.fillStyle = gl; cx.fillRect(x0, 14, w0, 492);
+      cx.restore();
+    }
+
+    // Латунные петли на перегородке
+    for (const hy of [70, 386]) {
+      const g = cx.createLinearGradient(bx + 324, 0, bx + 346, 0);
+      g.addColorStop(0, '#5c4419'); g.addColorStop(0.3, '#f0d38a'); g.addColorStop(0.55, '#b8913f'); g.addColorStop(1, '#4a3512');
+      roundRect(cx, bx + 325, hy, 20, 64, 3); cx.fillStyle = g; cx.fill();
+      cx.strokeStyle = 'rgba(0,0,0,0.45)'; cx.lineWidth = 1; cx.stroke();
+      // сочленения петли
+      cx.strokeStyle = 'rgba(60,40,10,0.6)';
+      for (const ly of [hy + 21, hy + 43]) { cx.beginPath(); cx.moveTo(bx + 325, ly); cx.lineTo(bx + 345, ly); cx.stroke(); }
+      for (const sy of [hy + 10, hy + 32, hy + 54]) {
+        cx.beginPath(); cx.arc(bx + 335, sy, 2.4, 0, Math.PI * 2); cx.fillStyle = '#3a2a0e'; cx.fill();
+        cx.beginPath(); cx.moveTo(bx + 333.3, sy); cx.lineTo(bx + 336.7, sy); cx.strokeStyle = '#c9a25a'; cx.stroke();
+      }
+    }
+
+    // Лоток для выброшенных шашек
+    cx.save();
+    cx.shadowColor = 'rgba(0,0,0,0.5)'; cx.shadowBlur = 14; cx.shadowOffsetY = 5;
+    roundRect(cx, tx + 2, 2, 52, H - 4, 12); cx.fillStyle = '#3a2112'; cx.fill();
+    cx.restore();
+    cx.save(); roundRect(cx, tx + 2, 2, 52, H - 4, 12); cx.clip(); cx.drawImage(t.frame, 0, 0);
+    roundRect(cx, tx + 8, 10, 40, H - 20, 7);
+    const well = cx.createLinearGradient(tx + 8, 0, tx + 48, 0);
+    well.addColorStop(0, '#120a05'); well.addColorStop(0.5, '#2a170c'); well.addColorStop(1, '#120a05');
+    cx.fillStyle = well; cx.fill();
+    cx.restore();
+
+    // PNG с прозрачностью (JPEG дал бы чёрный фон вокруг рамы)
+    cv.toBlob((blob) => {
+      if (!blob) return;
+      const img = $('boardImage');
+      const old = img.getAttribute('href');
+      img.setAttribute('href', URL.createObjectURL(blob));
+      if (old && old.startsWith('blob:')) URL.revokeObjectURL(old);
+    }, 'image/png');
+  }
+
+  // Общие градиенты для шашек и кубиков
+  function initDefs() {
+    const svg = $('board');
+    const defs = document.createElementNS(SVG, 'defs');
+    svg.insertBefore(defs, svg.firstChild);
+    const mk = (tag, id, stops, attrs = {}) => {
+      const g = el(tag, { id, ...attrs }, defs);
+      for (const [o, c, op] of stops) el('stop', { offset: o, 'stop-color': c, 'stop-opacity': op ?? 1 }, g);
+    };
+    const rg = (id, stops, attrs) => mk('radialGradient', id, stops, attrs);
+    const lg = (id, stops, attrs) => mk('linearGradient', id, stops, attrs);
+    rg('ivory', [[0, '#fffdf7'], [0.55, '#f0e4cb'], [0.9, '#cdb993'], [1, '#a8936c']], { cx: '38%', cy: '32%', r: '70%' });
+    rg('ebony', [[0, '#6d5548'], [0.45, '#2e211a'], [0.9, '#120b07'], [1, '#050302']], { cx: '38%', cy: '32%', r: '70%' });
+    rg('cshadow', [[0, '#000', 0.55], [0.7, '#000', 0.25], [1, '#000', 0]]);
+    rg('gloss', [[0, '#fff', 0.85], [1, '#fff', 0]]);
+    lg('dieW', [[0, '#fffefa'], [0.6, '#f1e9d8'], [1, '#d4c7aa']], { x1: 0, y1: 0, x2: 1, y2: 1 });
+    lg('dieB', [[0, '#5a463b'], [0.6, '#2b1f19'], [1, '#100a07']], { x1: 0, y1: 0, x2: 1, y2: 1 });
+    rg('pipW', [[0, '#3a2416'], [1, '#0d0603']], { cx: '40%', cy: '35%' });
+    rg('pipB', [[0, '#ffffff'], [1, '#d8ccb4']], { cx: '40%', cy: '35%' });
+    lg('offW', [[0, '#a8936c'], [0.3, '#fffaf0'], [0.7, '#e6d6b6'], [1, '#9c875f']], { x1: 0, y1: 0, x2: 0, y2: 1 });
+    lg('offB', [[0, '#050302'], [0.3, '#5a463b'], [0.7, '#2a1d16'], [1, '#050302']], { x1: 0, y1: 0, x2: 0, y2: 1 });
+    rg('glowG', [[0, '#9dffb5', 0.55], [0.7, '#6fe08a', 0.25], [1, '#6fe08a', 0]]);
+    lg('btnG', [[0, '#f3d48a'], [0.5, '#c9973f'], [1, '#8f6624']], { x1: 0, y1: 0, x2: 0, y2: 1 });
+  }
+
+  function drawChecker(parent, cx, cy, color, attrs = {}) {
+    const g = el('g', attrs, parent);
+    el('circle', { cx: cx + 2.5, cy: cy + 4, r: 23, fill: 'url(#cshadow)' }, g);
+    const w = color === 'w';
+    el('circle', { cx, cy, r: 21, fill: `url(#${w ? 'ivory' : 'ebony'})`, stroke: w ? '#8f7a55' : '#000', 'stroke-width': 1.2 }, g);
+    // выточенные кольца
+    el('circle', { cx, cy, r: 16, fill: 'none', stroke: w ? 'rgba(110,85,50,0.35)' : 'rgba(0,0,0,0.6)', 'stroke-width': 1.3 }, g);
+    el('circle', { cx: cx - 0.4, cy: cy - 0.6, r: 14.8, fill: 'none', stroke: w ? 'rgba(255,255,255,0.6)' : 'rgba(255,220,190,0.14)', 'stroke-width': 0.9 }, g);
+    el('circle', { cx, cy, r: 6.5, fill: 'none', stroke: w ? 'rgba(110,85,50,0.25)' : 'rgba(0,0,0,0.5)', 'stroke-width': 1 }, g);
+    // блик
+    el('ellipse', { cx: cx - 7, cy: cy - 9, rx: 8, ry: 4.5, transform: `rotate(-30 ${cx - 7} ${cy - 9})`, fill: 'url(#gloss)', opacity: w ? 0.75 : 0.28 }, g);
+    return g;
+  }
 
   // ---------- Очередь обновлений и анимации ----------
   let chain = Promise.resolve();
@@ -344,7 +495,7 @@
     busy = true;
     const steps = g.lastMove.filter((m) => m.seq > seenMove);
     seenMove = Math.max(seenMove, g.moveSeq);
-    if (steps.length && prevShown) await animateSteps(prevShown, steps, g.rolledBy, g.lastMove);
+    if (steps.length && prevShown) await animateSteps(prevShown, steps, g.rolledBy);
     if (g.rollSeq > seenRoll) {
       seenRoll = g.rollSeq;
       await animateRoll(g);
@@ -367,52 +518,41 @@
       ? (mine ? 'У вас нет доступных ходов' : `${name}: нет доступных ходов`)
       : (mine ? 'Больше нет доступных ходов' : `${name}: больше нет ходов`);
     const sub = `${g.lostDice.length === 1 ? 'Сгорел кубик' : 'Сгорели кубики'}: ${g.lostDice.join(', ')} — ход переходит`;
-    const layer = $('layerFx');
-    const grp = el('g', { 'pointer-events': 'none' }, layer);
-    el('rect', { x: 105, y: 205, width: 460, height: 110, rx: 18, fill: '#1d2722', opacity: 0.93, stroke: '#c9973f', 'stroke-width': 3 }, grp);
-    const t1 = el('text', { x: 335, y: 252, 'text-anchor': 'middle', 'font-size': 26, 'font-weight': 700, fill: '#f1ece2' }, grp);
+    const cx = boardX() + 335;
+    const grp = el('g', { 'pointer-events': 'none' }, $('layerFx'));
+    el('rect', { x: cx - 230, y: 205, width: 460, height: 110, rx: 18, fill: '#1a120c', opacity: 0.92, stroke: '#c9973f', 'stroke-width': 3 }, grp);
+    const t1 = el('text', { x: cx, y: 252, 'text-anchor': 'middle', 'font-size': 26, 'font-weight': 700, fill: '#f6ecd8' }, grp);
     t1.textContent = '🚫 ' + title;
-    const t2 = el('text', { x: 335, y: 290, 'text-anchor': 'middle', 'font-size': 18, fill: '#dcaa52' }, grp);
+    const t2 = el('text', { x: cx, y: 290, 'text-anchor': 'middle', 'font-size': 18, fill: '#e2b866' }, grp);
     t2.textContent = sub;
     grp.style.transition = 'opacity .5s';
     setTimeout(() => { grp.style.opacity = '0'; }, 3200);
     setTimeout(() => grp.remove(), 3800);
   }
 
-  // Высота звука: длиннее прыжок — выше, и каждый следующий прыжок за ход ещё выше
-  // (дубль 6-6: четыре прыжка звучат всё выше и выше)
-  function hopPitch(st, color, turnMoves) {
-    const a = posOf(color, st.from);
-    const len = st.to === 'off' ? Math.min(6, 25 - a) : posOf(color, st.to) - a;
-    const hop = Math.max(0, turnMoves.findIndex((m) => m.seq === st.seq));
-    return Math.min(2.3, (0.8 + (Math.max(1, len) - 1) * 0.06) * Math.pow(1.15, hop));
-  }
-
-  async function animateSteps(from, steps, color, turnMoves) {
+  async function animateSteps(from, steps, color) {
     const pts = from.points.map((p) => ({ ...p }));
     const off = { ...from.off };
     for (const st of steps) {
       const src = pts[st.from];
       if (!src || src.color !== color || src.count === 0) break;
-      const a = checkerXY(st.from, src.count - 1);
+      const a = checkerXY(st.from, src.count - 1, src.count);
       src.count--; if (!src.count) src.color = null;
-      const b = st.to === 'off' ? trayXY(color, off[color]) : checkerXY(st.to, pts[st.to].count);
+      const b = st.to === 'off' ? trayXY(color, off[color]) : checkerXY(st.to, pts[st.to].count, pts[st.to].count + 1);
       render({ points: pts, off });
       await fly(color, a, b);
       if (st.to === 'off') off[color]++;
       else { pts[st.to].color = color; pts[st.to].count++; }
       render({ points: pts, off });
-      // Приземление: звук и маленький взрыв под шашкой
-      fart(hopPitch(st, color, turnMoves));
+      knock();
       boom(b.x, b.y);
-      await sleep(140);
+      await sleep(120);
     }
   }
 
   function fly(color, a, b) {
     return new Promise((resolve) => {
       const g = el('g', {}, $('layerFly'));
-      const c = el('circle', { r: 21, fill: color === 'w' ? '#f4efe4' : '#2a2320', stroke: '#ffd35a', 'stroke-width': 3 }, g);
       const dist = Math.hypot(b.x - a.x, b.y - a.y);
       const dur = Math.min(480, 200 + dist * 0.55);
       const lift = Math.min(60, dist * 0.15);
@@ -420,8 +560,14 @@
       function frame(now) {
         const t = Math.min(1, (now - t0) / dur);
         const e = t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
-        c.setAttribute('cx', a.x + (b.x - a.x) * e);
-        c.setAttribute('cy', a.y + (b.y - a.y) * e - Math.sin(Math.PI * e) * lift);
+        const x = a.x + (b.x - a.x) * e;
+        const y = a.y + (b.y - a.y) * e - Math.sin(Math.PI * e) * lift;
+        g.textContent = '';
+        // при подъёме тень отходит, а шашка чуть «приближается»
+        const h = Math.sin(Math.PI * e);
+        el('circle', { cx: x + 3 + h * 10, cy: y + 5 + h * 14, r: 22 + h * 3, fill: 'url(#cshadow)', opacity: 1 - h * 0.4 }, g);
+        const s = 1 + h * 0.08;
+        drawChecker(g, x, y, color, { transform: `translate(${x} ${y}) scale(${s}) translate(${-x} ${-y})` });
         if (t < 1) requestAnimationFrame(frame);
         else { g.remove(); resolve(); }
       }
@@ -429,10 +575,9 @@
     });
   }
 
-  // Маленький мультяшный взрыв: вспышка, кольцо, искры и облачка
+  // Маленький взрыв при приземлении
   function boom(x, y) {
-    const layer = $('layerFx');
-    const g = el('g', { 'pointer-events': 'none' }, layer);
+    const g = el('g', { 'pointer-events': 'none' }, $('layerFx'));
     const ring = el('circle', { cx: x, cy: y, r: 22, fill: 'none', stroke: '#ff9f1c', 'stroke-width': 5 }, g);
     const flash = el('circle', { cx: x, cy: y, r: 26, fill: '#ffd35a', opacity: 0.7 }, g);
     const colors = ['#ffb703', '#fb8500', '#e63946', '#ffd35a', '#8d6e63'];
@@ -478,7 +623,7 @@
 
   // Кубики крутятся и подпрыгивают, потом показывают выпавшее
   async function animateRoll(g) {
-    render({ points: g.points, off: g.off, noDice: true, noRollBtn: true });
+    render({ points: g.points, off: g.off, noDice: true });
     rattle();
     const layer = $('layerFly');
     const n = g.dice[0] === g.dice[1] ? 4 : 2;
@@ -495,10 +640,10 @@
         layer.textContent = '';
         const e = 1 - Math.pow(1 - t, 3);
         faces.forEach((v, i) => {
-          const size = n === 4 ? 32 : 40;
-          const cx = diceCenter() - (n * (size + 10)) / 2 + i * (size + 10) + size / 2;
+          const size = n === 4 ? 34 : 42;
+          const cx = diceCenter() - (n * (size + 12)) / 2 + i * (size + 12) + size / 2;
           const bounce = Math.abs(Math.sin(t * Math.PI * 3)) * 26 * (1 - t);
-          drawDie(layer, v, cx, 260 - bounce, size, color, spins[i] * (1 - e), false);
+          drawDie(layer, v, cx, 260 - bounce, size, color, spins[i] * (1 - e) + (i % 2 ? 6 : -5) * e, false, bounce);
         });
         if (t < 1) requestAnimationFrame(frame);
         else { layer.textContent = ''; resolve(); }
@@ -508,12 +653,19 @@
   }
 
   const PIPS = { 1: [[1, 1]], 2: [[0, 0], [2, 2]], 3: [[0, 0], [1, 1], [2, 2]], 4: [[0, 0], [2, 0], [0, 2], [2, 2]], 5: [[0, 0], [2, 0], [1, 1], [0, 2], [2, 2]], 6: [[0, 0], [2, 0], [0, 1], [2, 1], [0, 2], [2, 2]] };
-  function drawDie(parent, v, cx, cy, size, color, angle, used) {
-    const grp = el('g', { transform: `rotate(${angle} ${cx} ${cy})`, opacity: used ? 0.3 : 1 }, parent);
+  function drawDie(parent, v, cx, cy, size, color, angle, used, lift = 0) {
+    const w = color !== 'b';
+    // тень на доске
+    el('rect', { x: cx - size / 2 + 3 + lift * 0.3, y: cy - size / 2 + 5 + lift * 0.9, width: size, height: size, rx: size * 0.2, fill: '#000', opacity: used ? 0.12 : 0.35, transform: `rotate(${angle} ${cx} ${cy + lift})` }, parent);
+    const grp = el('g', { transform: `rotate(${angle} ${cx} ${cy})`, opacity: used ? 0.38 : 1 }, parent);
     const x = cx - size / 2, y = cy - size / 2;
-    el('rect', { x, y, width: size, height: size, rx: 7, fill: color === 'w' ? '#f4efe4' : '#2a2320', stroke: '#000', 'stroke-opacity': 0.35 }, grp);
+    el('rect', { x, y, width: size, height: size, rx: size * 0.2, fill: `url(#${w ? 'dieW' : 'dieB'})`, stroke: w ? '#a99a7a' : '#000', 'stroke-width': 1 }, grp);
+    // фаска
+    el('rect', { x: x + 2.5, y: y + 2.5, width: size - 5, height: size - 5, rx: size * 0.16, fill: 'none', stroke: w ? 'rgba(255,255,255,0.8)' : 'rgba(255,230,200,0.15)', 'stroke-width': 1.2 }, grp);
     for (const [a, b] of PIPS[v]) {
-      el('circle', { cx: x + size * (0.25 + a * 0.25), cy: y + size * (0.25 + b * 0.25), r: size * 0.09, fill: color === 'w' ? '#2a2320' : '#f4efe4' }, grp);
+      const px = x + size * (0.25 + a * 0.25), py = y + size * (0.25 + b * 0.25), r = size * 0.085;
+      el('circle', { cx: px, cy: py + 0.6, r, fill: w ? 'rgba(255,255,255,0.7)' : 'rgba(0,0,0,0.5)' }, grp);
+      el('circle', { cx: px, cy: py, r, fill: `url(#${w ? 'pipW' : 'pipB'})` }, grp);
     }
   }
 
@@ -526,54 +678,58 @@
     const interactive = !override && myTurn() && g.phase === 'move';
     const targetsAll = interactive ? g.targets : [];
     const sources = new Set(targetsAll.map((m) => m.from));
-    // Без выбранной шашки — бледно все клетки, куда вообще можно пойти; с выбранной — только её
+    // Без выбранной шашки — отмечены все клетки, куда вообще можно пойти; с выбранной — только её
     const allTargets = new Set(targetsAll.map((m) => m.to));
     const tmap = new Map(selected !== null ? targetsAll.filter((m) => m.from === selected).map((m) => [m.to, m]) : []);
     const last = new Set(g.lastMove.flatMap((m) => [m.from, m.to]));
 
     const svg = $('layerBoard');
     svg.textContent = '';
-    const bx = boardX(), tx = trayX();
-    el('rect', { x: bx, y: 0, width: BW, height: 520, rx: 16, fill: '#5a3a22' }, svg);
-    el('rect', { x: bx + 14, y: 14, width: 642, height: 492, rx: 6, fill: '#e3c48f' }, svg);
-    el('rect', { x: bx + 320, y: 14, width: 30, height: 492, fill: '#5a3a22' }, svg);
-    el('rect', { x: tx, y: 0, width: 56, height: 520, rx: 12, fill: '#4a2f1c' }, svg);
+    const tx = trayX();
 
     for (let idx = 0; idx < 24; idx++) {
       const { top, c } = slot(idx);
       const x = colX(c);
       const grp = el('g', { class: 'pt', 'data-idx': idx }, svg);
       el('rect', { x, y: top ? 14 : 260, width: 50, height: 246, fill: 'transparent' }, grp);
-      const tip = top ? 230 : 290;
+      const tip = top ? 228 : 292;
       const base = top ? 14 : 506;
-      const tri = `${x + 2},${base} ${x + 48},${base} ${x + 25},${tip}`;
-      const colorIdx = flipped ? 11 - c : c;
-      el('polygon', { points: tri, fill: colorIdx % 2 === 0 ? '#8c3b2a' : '#2f4a3d', opacity: last.has(idx) ? 1 : 0.9 }, grp);
+      const tri = `${x + 3},${base} ${x + 47},${base} ${x + 25},${tip}`;
       const tgt = tmap.get(idx);
       if (tgt) {
-        el('polygon', { points: tri, fill: '#6fe08a', opacity: 0.6 }, grp);
-        if (tgt.dice.length > 1) {
-          const ty = top ? 250 : 278;
-          el('rect', { x: x + 3, y: ty - 13, width: 44, height: 18, rx: 9, fill: '#1d2722', opacity: 0.85, 'pointer-events': 'none' }, grp);
-          const t = el('text', { x: x + 25, y: ty + 1, 'text-anchor': 'middle', 'font-size': 12, 'font-weight': 700, fill: '#6fe08a', 'pointer-events': 'none' }, grp);
-          t.textContent = tgt.dice.join('+');
-        }
-      } else if (selected === null && allTargets.has(idx)) {
-        el('polygon', { points: tri, fill: '#6fe08a', opacity: 0.22 }, grp);
-        el('circle', { cx: x + 25, cy: top ? tip + 14 : tip - 14, r: 7, fill: '#6fe08a', stroke: '#1d2722', 'stroke-width': 2, 'pointer-events': 'none' }, grp);
+        el('polygon', { points: tri, fill: '#7dffa0', opacity: 0.42 }, grp);
+      } else if (last.has(idx) && !interactive) {
+        el('polygon', { points: tri, fill: '#ffe08a', opacity: 0.16 }, grp);
+      }
+      if (!tgt && selected === null && allTargets.has(idx)) {
+        el('polygon', { points: tri, fill: '#7dffa0', opacity: 0.16 }, grp);
+        el('circle', { cx: x + 25, cy: top ? tip + 14 : tip - 14, r: 7, fill: '#7dffa0', stroke: '#14301c', 'stroke-width': 2, 'pointer-events': 'none' }, grp);
       }
       const p = points[idx];
-      const n = Math.min(p.count, 5);
-      for (let k = 0; k < n; k++) {
-        const { x: cx, y: cy } = checkerXY(idx, k);
-        const isTop = k === n - 1;
-        const hi = isTop && (selected === idx || sources.has(idx));
-        const ring = isTop && selected === idx ? '#ffd35a' : hi ? '#6fe08a' : p.color === 'w' ? '#b9ad95' : '#6a5a50';
-        const circ = el('circle', { cx, cy, r: 21, fill: p.color === 'w' ? '#f4efe4' : '#2a2320', stroke: ring, 'stroke-width': hi ? 4 : 2 }, grp);
-        if (isTop && sources.has(idx) && selected === null) circ.classList.add('src');
+      // если сюда можно пойти — стопка сжимается, освобождая место для «призрака» новой шашки
+      const n = tgt ? p.count + 1 : p.count;
+      for (let k = 0; k < p.count; k++) {
+        const { x: cx, y: cy } = checkerXY(idx, k, n);
+        const isTop = k === p.count - 1;
+        const ch = drawChecker(grp, cx, cy, p.color, { 'data-chk': '1' });
+        if (isTop && (selected === idx || sources.has(idx))) {
+          const ring = el('circle', { cx, cy, r: 23, fill: 'none', stroke: selected === idx ? '#ffd35a' : '#7dffa0', 'stroke-width': 3.5 }, ch);
+          if (selected === null) ring.classList.add('src');
+        }
         if (isTop && p.count > 5) {
-          const t = el('text', { x: cx, y: cy + 6, 'text-anchor': 'middle', 'font-size': 17, 'font-weight': 700, 'pointer-events': 'none', fill: p.color === 'w' ? '#2a2320' : '#f4efe4' }, grp);
+          const t = el('text', { x: cx, y: cy + 6, 'text-anchor': 'middle', 'font-size': 16, 'font-weight': 700, 'pointer-events': 'none', fill: p.color === 'w' ? '#3a2a18' : '#f3e6cf' }, ch);
           t.textContent = p.count;
+        }
+      }
+      // «Призрак» — куда встанет шашка. Его всегда видно и можно нажать, даже на занятом пункте.
+      if (tgt) {
+        const { x: gx, y: gy } = checkerXY(idx, p.count, n);
+        const gh = el('g', { 'data-target': '1', class: 'src' }, grp);
+        el('circle', { cx: gx, cy: gy, r: 26, fill: 'url(#glowG)' }, gh);
+        el('circle', { cx: gx, cy: gy, r: 20, fill: '#7dffa0', 'fill-opacity': 0.3, stroke: '#7dffa0', 'stroke-width': 3, 'stroke-dasharray': '6 4' }, gh);
+        if (tgt.dice.length > 1) {
+          const t = el('text', { x: gx, y: gy + 5, 'text-anchor': 'middle', 'font-size': 13, 'font-weight': 800, fill: '#0f2a17', 'pointer-events': 'none' }, gh);
+          t.textContent = tgt.dice.join('+');
         }
       }
     }
@@ -582,20 +738,22 @@
     for (const color of [opp, me]) {
       for (let k = 0; k < offs[color]; k++) {
         const { y } = trayXY(color, k);
-        el('rect', { x: tx + 8, y: y - 6, width: 40, height: 12, rx: 3, fill: color === 'w' ? '#f4efe4' : '#2a2320', stroke: '#000', 'stroke-opacity': 0.3 }, svg);
+        el('rect', { x: tx + 9, y: y - 6, width: 38, height: 12, rx: 4, fill: `url(#${color === 'w' ? 'offW' : 'offB'})`, stroke: '#000', 'stroke-opacity': 0.5, 'stroke-width': 0.8 }, svg);
       }
     }
     const offT = tmap.get('off');
     if (offT || (selected === null && allTargets.has('off'))) {
+      const meTop = flipped;
       const hit = el('g', { class: 'pt', 'data-idx': 'off' }, svg);
-      el('rect', { x: tx + 2, y: flipped ? 4 : 262, width: 52, height: 254, rx: 10, fill: '#6fe08a', opacity: offT ? 0.55 : 0.22, class: offT ? 'src' : '' }, hit);
+      if (offT) hit.setAttribute('data-target', '1');
+      el('rect', { x: tx + 4, y: meTop ? 6 : 262, width: 48, height: 252, rx: 10, fill: '#7dffa0', opacity: offT ? 0.45 : 0.18, class: offT ? 'src' : '' }, hit);
       if (offT && offT.dice.length > 1) {
-        const t = el('text', { x: tx + 28, y: flipped ? 134 : 390, 'text-anchor': 'middle', 'font-size': 12, 'font-weight': 700, fill: '#1d2722', 'pointer-events': 'none' }, hit);
+        const t = el('text', { x: tx + 28, y: meTop ? 136 : 392, 'text-anchor': 'middle', 'font-size': 12, 'font-weight': 700, fill: '#0f2a17', 'pointer-events': 'none' }, hit);
         t.textContent = offT.dice.join('+');
       }
     }
 
-    const showRollBtn = !(override && override.noRollBtn) && !override && myTurn() && g.phase === 'roll';
+    const showRollBtn = !override && myTurn() && g.phase === 'roll';
     if (showRollBtn) drawRollButton(svg);
     else if (!(override && override.noDice)) drawDice(svg, g);
     if (!override) renderPanel(g);
@@ -604,8 +762,10 @@
   function drawRollButton(svg) {
     const cx = diceCenter();
     const grp = el('g', { class: 'roll-btn', 'data-action': 'roll' }, svg);
-    el('rect', { x: cx - 85, y: 232, width: 170, height: 56, rx: 28, fill: '#c9973f', stroke: '#1c140a', 'stroke-opacity': 0.3, 'stroke-width': 2 }, grp);
-    const t = el('text', { x: cx, y: 268, 'text-anchor': 'middle', 'font-size': 22, 'font-weight': 700, fill: '#1c140a' }, grp);
+    el('rect', { x: cx - 85, y: 236, width: 170, height: 56, rx: 28, fill: '#000', opacity: 0.35 }, grp);
+    el('rect', { x: cx - 85, y: 232, width: 170, height: 56, rx: 28, fill: 'url(#btnG)', stroke: '#6b4a14', 'stroke-width': 1.5 }, grp);
+    el('rect', { x: cx - 80, y: 235, width: 160, height: 22, rx: 11, fill: '#fff', opacity: 0.22 }, grp);
+    const t = el('text', { x: cx, y: 268, 'text-anchor': 'middle', 'font-size': 22, 'font-weight': 700, fill: '#2a1a06' }, grp);
     t.textContent = '🎲 Бросить';
   }
 
@@ -620,9 +780,9 @@
       if (i >= 0) { left.splice(i, 1); return false; }
       return true;
     });
-    const size = doubles ? 32 : 40;
-    const cx0 = diceCenter() - (values.length * (size + 10)) / 2;
-    values.forEach((v, i) => drawDie(svg, v, cx0 + i * (size + 10) + size / 2, 260, size, g.rolledBy || g.turn, 0, used[i]));
+    const size = doubles ? 34 : 42;
+    const cx0 = diceCenter() - (values.length * (size + 12)) / 2;
+    values.forEach((v, i) => drawDie(svg, v, cx0 + i * (size + 12) + size / 2, 260, size, g.rolledBy || g.turn, (i % 2 ? 6 : -5), used[i]));
   }
 
   function renderPanel(g) {
@@ -658,8 +818,8 @@
       text = 'Ваш ход — бросайте кости.';
     } else {
       text = selected === null
-        ? 'Выберите шашку. Зелёным подсвечено, куда можно пойти.'
-        : 'Куда поставить? Можно сразу на сумму кубиков.';
+        ? 'Выберите шашку. Зелёным отмечено, куда можно пойти.'
+        : 'Нажмите на зелёный кружок, куда поставить шашку. Нажатие на другую свою шашку выберет её.';
       if (g.canUndo) text += ' Шаг можно отменить.';
     }
     if (g.phase === 'roll' && g.lostDice && g.lostDice.length && g.rolledBy && g.rolledBy !== g.turn) {
@@ -682,16 +842,22 @@
     const raw = grp.getAttribute('data-idx');
     const idx = raw === 'off' ? 'off' : Number(raw);
     const targets = state.game.targets;
-    if (selected !== null && targets.some((m) => m.from === selected && m.to === idx)) {
+    const isSource = idx !== 'off' && targets.some((m) => m.from === idx);
+    const isTarget = selected !== null && targets.some((m) => m.from === selected && m.to === idx);
+    const onChecker = !!e.target.closest('[data-chk]');
+    const onGhost = !!e.target.closest('[data-target]');
+    // Нажали на свою шашку, которой можно ходить, — выбираем её (а не ходим выбранной).
+    // Ход — по зелёному кружку-«призраку», по пустой части пункта или по шашке, которой ходить нельзя.
+    if (isTarget && (onGhost || !onChecker || !isSource)) {
       socket.emit('move', { from: selected, to: idx });
       selected = null;
       return;
     }
-    if (idx !== 'off' && targets.some((m) => m.from === idx)) {
-      selected = selected === idx ? null : idx;
-    } else {
-      selected = null;
-    }
+    if (isSource) selected = selected === idx ? null : idx;
+    else selected = null;
     render();
   });
+
+  initDefs();
+  drawStatic();
 })();

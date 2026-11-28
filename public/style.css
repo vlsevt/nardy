@@ -126,3 +126,33 @@ html, body { touch-action: manipulation; overscroll-behavior: none; }
   .rotate-hint { display: none !important; }
 }
 .modal .card { max-height: 92dvh; overflow-y: auto; }
+
+/* ---- v4: реалистичный стиль и весь экран на компьютере ---- */
+body {
+  background:
+    radial-gradient(ellipse at 50% 40%, rgba(70, 48, 30, 0.35), transparent 70%),
+    radial-gradient(circle at 50% 50%, #1f2a24 0%, #0f1512 70%, #070a08 100%);
+}
+.panel .player, .chat-log, .card {
+  background: linear-gradient(180deg, rgba(40, 30, 22, 0.92), rgba(24, 18, 13, 0.92));
+  border: 1px solid rgba(201, 151, 63, 0.18);
+}
+.player.active { border-color: #c9973f; box-shadow: 0 0 0 1px #c9973f inset, 0 0 18px rgba(201,151,63,0.25); }
+button, input { background: rgba(36, 28, 20, 0.9); border-color: rgba(201, 151, 63, 0.3); }
+button:hover:not(:disabled) { background: rgba(58, 44, 30, 0.95); }
+button.primary { background: linear-gradient(180deg, #f0cf83, #c9973f 55%, #9b6f2a); border-color: #7a5520; color: #24170a; }
+button.primary:hover:not(:disabled) { background: linear-gradient(180deg, #f6da97, #d6a44b 55%, #a9792f); }
+.chip.w { background: radial-gradient(circle at 38% 32%, #fffdf7, #f0e4cb 55%, #b9a37c); border-color: #8f7a55; }
+.chip.b { background: radial-gradient(circle at 38% 32%, #6d5548, #2e211a 50%, #0a0604); border-color: #000; }
+
+/* Компьютер: игра растянута на весь экран */
+@media (min-width: 900px) and (min-height: 561px) {
+  body.in-game { align-items: stretch; justify-content: stretch; }
+  body.in-game #gameView {
+    max-width: none; width: 100%; height: 100vh; padding: 20px 28px; gap: 28px; align-items: stretch;
+  }
+  body.in-game .board-wrap { flex: 1; min-width: 0; height: 100%; display: flex; align-items: center; justify-content: center; }
+  body.in-game #board { width: 100%; height: 100%; }
+  body.in-game .panel { width: clamp(280px, 22vw, 380px); height: 100%; overflow-y: auto; justify-content: center; }
+  body.in-game .chat-log { height: clamp(120px, 22vh, 260px); }
+}
