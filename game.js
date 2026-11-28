@@ -1,0 +1,261 @@
+// Правила длинных нард (long backgammon).
+// Доска: 24 пункта с индексами 0..23. Белые стартуют (голова) с пункта 0,
+// чёрные — с пункта 12. Оба игрока ходят в одну сторону (по возрастанию
+// своей «позиции» 1..24). Дом — позиции 19..24 своего пути.
+
+const crypto = require('crypto');
+
+const OTHER = { w: 'b', b: 'w' };
+
+// Позиция пункта (1..24) на пути игрока
+function posOf(color, idx) {
+  return color === 'w' ? idx + 1 : ((idx + 12) % 24) + 1;
+}
+// Индекс пункта на доске по позиции на пути игрока
+function idxOf(color, pos) {
+  return color === 'w' ? pos - 1 : (pos - 1 + 12) % 24;
+}
+
+function rollDie() {
+  return crypto.randomInt(1, 7);
+}
+
+function newGame() {
+  const points = Array.from({ length: 24 }, () => ({ color: null, count: 0 }));
+  points[idxOf('w', 1)] = { color: 'w', count: 15 };
+  points[idxOf('b', 1)] = { color: 'b', count: 15 };
+  return {
+    points,
+    off: { w: 0, b: 0 },
+    turn: null,
+    phase: 'start', // start → roll → move → (roll ...) → over
+    dice: [],
+    remaining: [],
+    headMoves: 0,
+    firstTurn: { w: true, b: true },
+    startRoll: null, // { w, b } — розыгрыш первого хода
+    winner: null,
+    mars: false,
+    snapshot: null,
+    lastMove: [],
+  };
+}
+
+function clonePos(s) {
+  return {
+    points: s.points.map((p) => ({ color: p.color, count: p.count })),
+    off: { ...s.off },
+    remaining: [...s.remaining],
+    headMoves: s.headMoves,
+  };
+}
+
+function headLimit(s, color) {
+  // В первый ход при дублях 3-3, 4-4, 6-6 можно снять с головы две шашки
+  if (s.firstTurn[color] && s.dice.length === 2 && s.dice[0] === s.dice[1] && [3, 4, 6].includes(s.dice[0])) {
+    return 2;
+  }
+  return 1;
+}
+
+function allHome(pos, color) {
+  let count = pos.off[color];
+  for (let i = 0; i < 24; i++) {
+    const p = pos.points[i];
+    if (p.color === color && posOf(color, i) >= 19) count += p.count;
+  }
+  return count === 15;
+}
+
+// Запрещён «забор» из 6 шашек подряд, если впереди него нет ни одной шашки соперника
+function blockIsLegal(pos, color) {
+  const opp = OTHER[color];
+  let run = 0;
+  for (let p = 1; p <= 24; p++) {
+    const pt = pos.points[idxOf(color, p)];
+    run = pt.color === color ? run + 1 : 0;
+    if (run >= 6) {
+      // Позиции этих 6 пунктов на пути соперника
+      let maxOpp = 0;
+      for (let k = p - 5; k <= p; k++) maxOpp = Math.max(maxOpp, posOf(opp, idxOf(color, k)));
+      let ahead = false;
+      for (let i = 0; i < 24; i++) {
+        const q = pos.points[i];
+        if (q.color === opp && posOf(opp, i) > maxOpp) { ahead = true; break; }
+      }
+      if (!ahead) return false;
+    }
+  }
+  return true;
+}
+
+// Один шаг: шашка с пункта from на кубик die. Возвращает {from, to, die} или null.
+// to = 'off' при выбрасывании.
+function tryStep(pos, color, from, die, limit) {
+  const pt = pos.points[from];
+  if (pt.color !== color || pt.count === 0) return null;
+  const p = posOf(color, from);
+  if (p === 1 && pos.headMoves >= limit) return null;
+  const t = p + die;
+  let to;
+  if (t <= 24) {
+    to = idxOf(color, t);
+    const dst = pos.points[to];
+    if (dst.color && dst.color !== color) return null;
+  } else {
+    if (!allHome(pos, color)) return null;
+    if (t > 25) {
+      // Можно выбросить больше нужного, только если это самая дальняя шашка
+      for (let i = 0; i < 24; i++) {
+        const q = pos.points[i];
+        if (q.color === color && posOf(color, i) < p) return null;
+      }
+    }
+    to = 'off';
+  }
+  const next = applyStep(pos, color, { from, to, die });
+  if (to !== 'off' && !blockIsLegal(next, color)) return null;
+  return { from, to, die, next };
+}
+
+function applyStep(pos, color, step) {
+  const n = clonePos(pos);
+  const src = n.points[step.from];
+  if (posOf(color, step.from) === 1) n.headMoves++;
+  src.count--;
+  if (src.count === 0) src.color = null;
+  if (step.to === 'off') n.off[color]++;
+  else {
+    n.points[step.to].color = color;
+    n.points[step.to].count++;
+  }
+  const k = n.remaining.indexOf(step.die);
+  n.remaining.splice(k, 1);
+  return n;
+}
+
+function singleSteps(pos, color, limit) {
+  const res = [];
+  const dice = [...new Set(pos.remaining)];
+  for (const d of dice) {
+    for (let i = 0; i < 24; i++) {
+      const st = tryStep(pos, color, i, d, limit);
+      if (st) res.push(st);
+    }
+  }
+  return res;
+}
+
+// Максимальное число кубиков, которое можно использовать из позиции
+function maxDepth(pos, color, limit, memo) {
+  if (pos.remaining.length === 0) return 0;
+  const key = JSON.stringify([pos.points, pos.off, pos.remaining, pos.headMoves]);
+  if (memo.has(key)) return memo.get(key);
+  let best = 0;
+  for (const st of singleSteps(pos, color, limit)) {
+    best = Math.max(best, 1 + maxDepth(st.next, color, limit, memo));
+    if (best === pos.remaining.length) break;
+  }
+  memo.set(key, best);
+  return best;
+}
+
+// Разрешённые сейчас шаги с учётом обязанности использовать максимум кубиков
+function legalSteps(s) {
+  if (s.phase !== 'move') return [];
+  const color = s.turn;
+  const limit = headLimit(s, color);
+  const pos = clonePos(s);
+  const memo = new Map();
+  const steps = singleSteps(pos, color, limit);
+  if (steps.length === 0) return [];
+  const scored = steps.map((st) => ({ st, depth: 1 + maxDepth(st.next, color, limit, memo) }));
+  const best = Math.max(...scored.map((x) => x.depth));
+  let ok = scored.filter((x) => x.depth === best).map((x) => x.st);
+  // Если можно сыграть только один кубик из двух разных — обязан сыграть больший
+  if (best === 1 && pos.remaining.length === 2 && pos.remaining[0] !== pos.remaining[1]) {
+    const big = Math.max(...pos.remaining);
+    if (ok.some((st) => st.die === big)) ok = ok.filter((st) => st.die === big);
+  }
+  return ok.map(({ from, to, die }) => ({ from, to, die }));
+}
+
+// ---- Действия игроков ----
+
+function startGame(s) {
+  // Розыгрыш первого хода: у кого больше на одном кубике, тот начинает
+  let w, b;
+  do { w = rollDie(); b = rollDie(); } while (w === b);
+  s.startRoll = { w, b };
+  s.turn = w > b ? 'w' : 'b';
+  s.phase = 'roll';
+}
+
+function roll(s, color, forced) {
+  if (s.phase !== 'roll' || s.turn !== color) return 'Сейчас не ваш бросок';
+  const d = forced || [rollDie(), rollDie()];
+  s.dice = d;
+  s.remaining = d[0] === d[1] ? [d[0], d[0], d[0], d[0]] : [d[0], d[1]];
+  s.headMoves = 0;
+  s.phase = 'move';
+  s.lastMove = [];
+  s.snapshot = clonePos(s);
+  return null;
+}
+
+function move(s, color, from, to) {
+  if (s.phase !== 'move' || s.turn !== color) return 'Сейчас не ваш ход';
+  const candidates = legalSteps(s).filter((st) => st.from === from && st.to === to);
+  if (candidates.length === 0) return 'Так ходить нельзя';
+  candidates.sort((a, b) => a.die - b.die);
+  const n = applyStep(clonePos(s), color, candidates[0]);
+  Object.assign(s, n);
+  s.lastMove.push({ from, to });
+  if (s.off[color] === 15) {
+    s.winner = color;
+    s.mars = s.off[OTHER[color]] === 0;
+    s.phase = 'over';
+  }
+  return null;
+}
+
+function undo(s, color) {
+  if (s.phase !== 'move' || s.turn !== color || !s.snapshot) return 'Нечего отменять';
+  Object.assign(s, clonePos(s.snapshot));
+  s.lastMove = [];
+  return null;
+}
+
+function endTurn(s, color) {
+  if (s.phase !== 'move' || s.turn !== color) return 'Сейчас не ваш ход';
+  if (legalSteps(s).length > 0) return 'Нужно сыграть все возможные кубики';
+  s.firstTurn[color] = false;
+  s.turn = OTHER[color];
+  s.phase = 'roll';
+  s.remaining = [];
+  s.snapshot = null;
+  return null;
+}
+
+// Состояние для отправки клиентам
+function publicState(s) {
+  return {
+    points: s.points,
+    off: s.off,
+    turn: s.turn,
+    phase: s.phase,
+    dice: s.dice,
+    remaining: s.remaining,
+    startRoll: s.startRoll,
+    winner: s.winner,
+    mars: s.mars,
+    lastMove: s.lastMove,
+    canUndo: s.phase === 'move' && s.lastMove.length > 0,
+    legal: legalSteps(s),
+  };
+}
+
+module.exports = {
+  OTHER, posOf, idxOf, newGame, startGame, roll, move, undo, endTurn,
+  legalSteps, publicState, blockIsLegal,
+};

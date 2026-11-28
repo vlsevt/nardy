@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Длинные нарды онлайн</title>
+  <meta name="theme-color" content="#1d2722">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Нарды">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" href="/favicon.png">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <!-- Лобби -->
+  <section id="lobby" class="card hidden">
+    <h1>Длинные нарды</h1>
+    <p class="muted">Создайте комнату и отправьте ссылку другу.</p>
+    <label>Ваше имя
+      <input id="nameInput" maxlength="20" placeholder="Например, Андрей">
+    </label>
+    <button id="createBtn" class="primary">Создать игру</button>
+    <div class="or">или</div>
+    <div class="row">
+      <input id="codeInput" maxlength="12" placeholder="Код комнаты">
+      <button id="joinBtn">Войти</button>
+    </div>
+    <button id="installBtn" class="install hidden">📲 Установить как приложение</button>
+    <p id="iosHint" class="muted hint hidden">Чтобы установить на iPhone: нажмите «Поделиться» <b>⎋</b> внизу Safari → «На экран „Домой“».</p>
+  </section>
+
+  <!-- Игра -->
+  <main id="gameView" class="hidden">
+    <div class="board-wrap">
+      <svg id="board" viewBox="0 0 740 520" aria-label="Игровая доска"></svg>
+    </div>
+    <aside class="panel">
+      <div class="players">
+        <div class="player" id="pw"><span class="chip w"></span><span class="pname"></span><span class="dot"></span><span class="pscore"></span></div>
+        <div class="player" id="pb"><span class="chip b"></span><span class="pname"></span><span class="dot"></span><span class="pscore"></span></div>
+      </div>
+      <div id="status" class="status"></div>
+      <div class="buttons">
+        <button id="rollBtn" class="primary">Бросить кости</button>
+        <button id="undoBtn">Отменить</button>
+        <button id="endBtn" class="primary">Завершить ход</button>
+        <button id="rematchBtn" class="primary">Ещё партию</button>
+      </div>
+      <div class="share">
+        <div class="muted">Ссылка для друга:</div>
+        <div class="row"><input id="shareInput" readonly><button id="copyBtn">Копировать</button></div>
+        <div class="row"><button id="shareBtn" class="grow hidden">Отправить другу…</button><button id="menuBtn" class="grow">Новая игра</button></div>
+      </div>
+      <div class="chat">
+        <div id="chatLog" class="chat-log"></div>
+        <form id="chatForm" class="row"><input id="chatInput" maxlength="300" placeholder="Сообщение…"><button>➤</button></form>
+      </div>
+    </aside>
+  </main>
+  <div id="toast" class="toast"></div>
+  <div id="offline" class="offline hidden">Нет соединения с сервером… переподключаемся</div>
+
+  <script src="/socket.io/socket.io.js"></script>
+  <script src="client.js"></script>
+</body>
+</html>
