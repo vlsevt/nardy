@@ -82,7 +82,10 @@ function allHome(pos, color) {
   return count === 15;
 }
 
-// Запрещён «забор» из 6 шашек подряд, если впереди него нет ни одной шашки соперника
+// Запрещён «забор» из 6 шашек подряд, если впереди него нет ни одной шашки соперника.
+// «Впереди» — по направлению хода соперника. Если забор проходит через старт соперника
+// (его позиции 21–24 и 1–2), он не может запереть соперника: впереди считается всё,
+// что дальше начальной части забора.
 function blockIsLegal(pos, color) {
   const opp = OTHER[color];
   let run = 0;
@@ -90,13 +93,14 @@ function blockIsLegal(pos, color) {
     const pt = pos.points[idxOf(color, p)];
     run = pt.color === color ? run + 1 : 0;
     if (run >= 6) {
-      // Позиции этих 6 пунктов на пути соперника
-      let maxOpp = 0;
-      for (let k = p - 5; k <= p; k++) maxOpp = Math.max(maxOpp, posOf(opp, idxOf(color, k)));
+      const oppPos = [];
+      for (let k = p - 5; k <= p; k++) oppPos.push(posOf(opp, idxOf(color, k)));
+      const wraps = oppPos.includes(24) && oppPos.includes(1);
+      const front = wraps ? Math.max(...oppPos.filter((x) => x <= 12)) : Math.max(...oppPos);
       let ahead = false;
       for (let i = 0; i < 24; i++) {
         const q = pos.points[i];
-        if (q.color === opp && posOf(opp, i) > maxOpp) { ahead = true; break; }
+        if (q.color === opp && posOf(opp, i) > front) { ahead = true; break; }
       }
       if (!ahead) return false;
     }

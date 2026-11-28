@@ -194,3 +194,26 @@ test('выбор фишек: одинаковые — спор костями, �
   assert.deepEqual(s.skins, { w: 'black', b: 'putin' });
   assert.equal(s.phase, 'opening');
 });
+
+test('забор через старт соперника разрешён, если у соперника есть шашки впереди', () => {
+  // позиция из реальной партии: белые 8–12, ход 1-1, шашкой с пункта 9 на 13 (1+1+1+1)
+  const s = g.newGame(); s.phase = 'roll'; s.turn = 'w'; s.firstTurn = { w: false, b: false };
+  s.points = s.points.map(() => ({ color: null, count: 0 }));
+  const set = (i, c, n) => { s.points[i] = { color: c, count: n }; };
+  set(5, 'b', 3); set(6, 'b', 2); set(7, 'b', 1); set(8, 'w', 3); set(9, 'w', 3); set(10, 'w', 2); set(11, 'w', 2); set(12, 'w', 4);
+  [15, 16, 17, 18, 20, 22, 23].forEach((i) => set(i, 'b', 1)); set(19, 'b', 2); set(21, 'w', 1);
+  g.roll(s, 'w', [1, 1]);
+  assert.ok(g.legalTargets(s).some((t) => t.from === 9 && t.to === 13), 'должен быть ход на 1+1+1+1');
+});
+
+test('обычный забор из 6 без шашек соперника впереди запрещён', () => {
+  const s = g.newGame(); s.phase = 'roll'; s.turn = 'w'; s.firstTurn = { w: false, b: false };
+  s.points = s.points.map(() => ({ color: null, count: 0 }));
+  const set = (i, c, n) => { s.points[i] = { color: c, count: n }; };
+  set(0, 'w', 10); [1, 2, 3, 4, 5].forEach((i) => set(i, 'w', 1)); // белые на пунктах 2–6
+  set(12, 'b', 15); // все чёрные на голове — позади будущего забора
+  g.roll(s, 'w', [6, 5]);
+  assert.ok(!g.legalSteps(s).some((st) => st.from === 0 && st.to === 6), 'нельзя закрыть шестой пункт подряд');
+  s.points[12].count = 14; s.points[8] = { color: 'b', count: 1 }; // одна чёрная шашка впереди забора
+  assert.ok(g.legalSteps(s).some((st) => st.from === 0 && st.to === 6), 'с шашкой соперника впереди — можно');
+});
