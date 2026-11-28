@@ -43,6 +43,7 @@ function newGame() {
     rolledBy: null,
     passed: false, // ход пропущен: не было ни одного возможного хода
     lostDice: [],
+    noDouble: { w: 0, b: 0 }, // сколько бросков подряд без дубля
     opening: { w: null, b: null }, // розыгрыш первого хода: кубик каждого игрока
     openingTie: null, // последняя ничья при розыгрыше
     openLast: null, // последний бросок розыгрыша { color, value }
@@ -291,10 +292,30 @@ function openingRoll(s, color, forced) {
   return null;
 }
 
+// Шанс дубля. Обычно честные 1/6. Если дубля давно не было (5 бросков подряд и больше),
+// шанс понемногу растёт: +3,5% за каждый следующий бросок, но не больше 35%.
+const DOUBLE_BASE = 1 / 6;
+function doubleChance(misses) {
+  if (misses < 5) return DOUBLE_BASE;
+  return Math.min(0.35, DOUBLE_BASE + 0.035 * (misses - 4));
+}
+function rollPair(misses) {
+  if (crypto.randomInt(0, 1_000_000) / 1_000_000 < doubleChance(misses)) {
+    const v = rollDie();
+    return [v, v];
+  }
+  const a = rollDie();
+  let b = crypto.randomInt(1, 6); // одно из пяти других значений
+  if (b >= a) b++;
+  return [a, b];
+}
+
 function roll(s, color, forced) {
   if (s.phase === 'opening' || (s.phase === 'skins' && s.duel)) return openingRoll(s, color, forced && forced[0]);
   if (s.phase !== 'roll' || s.turn !== color) return 'Сейчас не ваш бросок';
-  const d = forced || [rollDie(), rollDie()];
+  if (!s.noDouble) s.noDouble = { w: 0, b: 0 };
+  const d = forced || rollPair(s.noDouble[color]);
+  s.noDouble[color] = d[0] === d[1] ? 0 : s.noDouble[color] + 1;
   s.dice = d;
   s.remaining = d[0] === d[1] ? [d[0], d[0], d[0], d[0]] : [d[0], d[1]];
   s.headMoves = 0;
@@ -440,5 +461,5 @@ function publicState(s) {
 
 module.exports = {
   OTHER, SKINS, posOf, idxOf, newGame, startGame, startSkins, pickSkin, startOpening, roll, move, moveTo, undo, endTurn,
-  legalSteps, legalTargets, publicState, blockIsLegal,
+  legalSteps, legalTargets, publicState, blockIsLegal, doubleChance, rollPair,
 };

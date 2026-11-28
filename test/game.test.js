@@ -217,3 +217,18 @@ test('обычный забор из 6 без шашек соперника вп
   s.points[12].count = 14; s.points[8] = { color: 'b', count: 1 }; // одна чёрная шашка впереди забора
   assert.ok(g.legalSteps(s).some((st) => st.from === 0 && st.to === 6), 'с шашкой соперника впереди — можно');
 });
+
+test('шанс дубля: обычно 1/6, после серии без дублей слегка растёт', () => {
+  assert.equal(g.doubleChance(0), 1 / 6);
+  assert.equal(g.doubleChance(4), 1 / 6);
+  assert.ok(g.doubleChance(5) > 1 / 6 && g.doubleChance(5) < 0.21);
+  assert.equal(g.doubleChance(30), 0.35);
+  // распределение: при обычном шансе дубли ~1/6, все пары встречаются
+  let dbl = 0; const N = 60000; const seen = new Set();
+  for (let i = 0; i < N; i++) { const [a, b] = g.rollPair(0); seen.add(a + '' + b); if (a === b) dbl++; }
+  assert.ok(Math.abs(dbl / N - 1 / 6) < 0.01, 'доля дублей ' + dbl / N);
+  assert.equal(seen.size, 36);
+  // сброс счётчика после дубля
+  const s = g.newGame(); s.phase = 'roll'; s.turn = 'w';
+  g.roll(s, 'w', [3, 4]); assert.equal(s.noDouble.w, 1);
+});
