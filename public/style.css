@@ -85,3 +85,4 @@ button.primary:hover:not(:disabled) { background: #dcaa52; }
   position: fixed; top: calc(env(safe-area-inset-top) + 8px); left: 50%; transform: translateX(-50%);
   background: #8a6a2f; color: #fff; padding: 8px 14px; border-radius: 10px; font-size: 14px; z-index: 10;
 }
+.buttons .wide { grid-column: 1 / -1; }

@@ -67,3 +67,48 @@ test('случайные партии доигрываются без наруш
     assert.equal(s.off[s.winner], 15);
   }
 });
+
+test('3 и 5: одной шашкой сразу на 8', () => {
+  const s = g.newGame();
+  s.turn = 'w'; s.phase = 'roll';
+  g.roll(s, 'w', [3, 5]);
+  const t = g.legalTargets(s).find((x) => x.from === 0 && x.to === 8);
+  assert.ok(t, 'цель 8 должна быть доступна');
+  assert.equal(g.moveTo(s, 'w', 0, 8), null);
+  assert.equal(s.points[8].count, 1);
+  assert.equal(s.remaining.length, 0);
+});
+
+test('дубль 2-2: шашка может пройти 2, 4, 6, 8', () => {
+  const s = g.newGame();
+  s.turn = 'w'; s.phase = 'roll';
+  g.roll(s, 'w', [2, 2]);
+  const tos = g.legalTargets(s).filter((x) => x.from === 0).map((x) => x.to).sort((a, b) => a - b);
+  assert.deepEqual(tos, [2, 4, 6, 8]);
+});
+
+test('цепочка не проходит через занятый соперником пункт', () => {
+  const s = g.newGame();
+  // чёрная шашка на пункте 3 (индекс), белые с головы: 3 занят, значит 3+... только через 5
+  s.points[12].count = 14; s.points[3] = { color: 'b', count: 1 };
+  s.turn = 'w'; s.phase = 'roll'; s.firstTurn.w = false;
+  g.roll(s, 'w', [3, 5]);
+  const t = g.legalTargets(s).find((x) => x.from === 0 && x.to === 8);
+  assert.ok(t);
+  assert.deepEqual(t.path.map((p) => p.to), [5, 8]);
+});
+
+test('производительность подсказок на дублях', () => {
+  for (let i = 0; i < 30; i++) {
+    const s = g.newGame(); g.startGame(s);
+    // немного поиграть случайно, потом замерить
+    for (let k = 0; k < 20 && s.phase !== 'over'; k++) {
+      const c = s.turn; g.roll(s, c); let l;
+      while (s.phase === 'move' && (l = g.legalSteps(s)).length) { const st = l[Math.floor(Math.random() * l.length)]; g.move(s, c, st.from, st.to); }
+      if (s.phase === 'move') g.endTurn(s, c);
+    }
+    if (s.phase !== 'roll') continue;
+    g.roll(s, s.turn, [1, 1]);
+    const t0 = Date.now(); g.legalTargets(s); assert.ok(Date.now() - t0 < 1500, 'слишком медленно: ' + (Date.now() - t0));
+  }
+});

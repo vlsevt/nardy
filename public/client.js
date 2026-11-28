@@ -90,7 +90,7 @@
     $('chatLog').textContent = '';
     d.chat.forEach(addChat);
   });
-  socket.on('state', (s) => { state = s; selected = null; render(); });
+  socket.on('state', onState);
   socket.on('fail', (m) => toast(m));
   socket.on('chat', addChat);
 
@@ -127,12 +127,36 @@
   // ---------- Геометрия доски ----------
   const view = () => myColor || 'w';
   const posOf = (color, idx) => (color === 'w' ? idx + 1 : ((idx + 12) % 24) + 1);
-  const colX = (c) => 20 + c * 50 + (c >= 6 ? 30 : 0);
+  let flipped = localStorage.getItem('nardy-flip') === '1';
+  const BW = 670; // ширина самой доски, рядом лоток 56px
+  const boardX = () => (flipped ? 66 : 0); // доска справа от лотка, если перевёрнута
+  const trayX = () => (flipped ? 0 : 680);
+  const colX = (c) => boardX() + 20 + c * 50 + (c >= 6 ? 30 : 0);
 
-  // Пункт → место на экране. Свой путь: верх справа налево, затем низ слева направо, дом — справа внизу
+  $('flipBtn').onclick = () => {
+    flipped = !flipped;
+    localStorage.setItem('nardy-flip', flipped ? '1' : '0');
+    if (state) render();
+  };
+
+  // Пункт → место на экране. Свой путь: верх справа налево, затем низ слева направо, дом — справа внизу.
+  // В перевёрнутом виде всё зеркально: дом слева внизу.
   function slot(idx) {
     const q = posOf(view(), idx);
-    return q <= 12 ? { top: true, c: 12 - q } : { top: false, c: q - 13 };
+    let s = q <= 12 ? { top: true, c: 12 - q } : { top: false, c: q - 13 };
+    if (flipped) s.c = 11 - s.c;
+    return s;
+  }
+  // Центр k-й шашки (с нуля) на пункте
+  function checkerXY(idx, k) {
+    const { top, c } = slot(idx);
+    const kk = Math.min(k, 4);
+    return { x: colX(c) + 25, y: top ? 14 + 23 + kk * 44 : 506 - 23 - kk * 44 };
+  }
+  // Место очередной выброшенной шашки в лотке
+  function trayXY(color, k) {
+    const top = color !== view();
+    return { x: trayX() + 28, y: top ? 14 + k * 15 + 6 : 506 - 12 - k * 15 + 6 };
   }
 
   function el(tag, attrs, parent) {
@@ -144,21 +168,95 @@
 
   function myTurn() { return state && myColor && state.game.turn === myColor; }
 
-  function render() {
+  // ---------- Анимация ----------
+  let animating = false;
+  let queued = null;
+  let shown = null; // что сейчас нарисовано: { points, off }
+
+  function onState(s) {
+    const prev = state;
+    state = s;
+    selected = null;
+    if (animating) { queued = true; return; }
+    const steps = newSteps(prev, s);
+    if (steps.length && shown) animate(steps);
+    else { shown = null; render(); }
+  }
+
+  // Новые шаги текущего хода, которых ещё не было на экране
+  function newSteps(prev, s) {
+    if (!prev) return [];
+    const a = prev.game.lastMove, b = s.game.lastMove;
+    if (prev.game.turn !== s.game.turn || b.length <= a.length) return [];
+    for (let i = 0; i < a.length; i++) if (a[i].from !== b[i].from || a[i].to !== b[i].to) return [];
+    return b.slice(a.length);
+  }
+
+  async function animate(steps) {
+    animating = true;
+    const color = state.game.turn;
+    const pts = shown.points.map((p) => ({ ...p }));
+    const off = { ...shown.off };
+    for (const st of steps) {
+      const src = pts[st.from];
+      if (!src || src.color !== color || src.count === 0) break;
+      const from = checkerXY(st.from, src.count - 1);
+      src.count--; if (!src.count) src.color = null;
+      let to;
+      if (st.to === 'off') to = trayXY(color, off[color]);
+      else to = checkerXY(st.to, pts[st.to].count);
+      render({ points: pts, off }, { color, x: from.x, y: from.y });
+      await fly(color, from, to);
+      if (st.to === 'off') off[color]++;
+      else { pts[st.to].color = color; pts[st.to].count++; }
+    }
+    animating = false;
+    queued = null;
+    shown = null;
+    render();
+  }
+
+  function fly(color, from, to) {
+    return new Promise((resolve) => {
+      const svg = $('board');
+      const g = el('g', {}, svg);
+      const c = el('circle', { r: 21, fill: color === 'w' ? '#f4efe4' : '#2a2320', stroke: '#ffd35a', 'stroke-width': 3 }, g);
+      const dist = Math.hypot(to.x - from.x, to.y - from.y);
+      const dur = Math.min(520, 220 + dist * 0.6);
+      const lift = Math.min(60, dist * 0.15);
+      const t0 = performance.now();
+      function frame(now) {
+        let t = Math.min(1, (now - t0) / dur);
+        const e = t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2; // плавный старт и остановка
+        const x = from.x + (to.x - from.x) * e;
+        const y = from.y + (to.y - from.y) * e - Math.sin(Math.PI * e) * lift;
+        c.setAttribute('cx', x); c.setAttribute('cy', y);
+        if (t < 1) requestAnimationFrame(frame);
+        else { g.remove(); resolve(); }
+      }
+      requestAnimationFrame(frame);
+    });
+  }
+
+  // ---------- Отрисовка ----------
+  function render(override) {
     const g = state.game;
-    const legal = myTurn() && g.phase === 'move' ? g.legal : [];
-    const sources = new Set(legal.map((m) => m.from));
-    const targets = new Set(selected !== null ? legal.filter((m) => m.from === selected).map((m) => m.to) : []);
+    const points = override ? override.points : g.points;
+    const offs = override ? override.off : g.off;
+    if (!override) shown = { points: g.points.map((p) => ({ ...p })), off: { ...g.off } };
+    const interactive = !override && myTurn() && g.phase === 'move';
+    const targetsAll = interactive ? g.targets : [];
+    const sources = new Set(targetsAll.map((m) => m.from));
+    const tmap = new Map(selected !== null ? targetsAll.filter((m) => m.from === selected).map((m) => [m.to, m]) : []);
     const last = new Set(g.lastMove.flatMap((m) => [m.from, m.to]));
 
     const svg = $('board');
     svg.textContent = '';
-    // Рамка и поле
-    el('rect', { x: 0, y: 0, width: 670, height: 520, rx: 16, fill: '#5a3a22' }, svg);
-    el('rect', { x: 14, y: 14, width: 642, height: 492, rx: 6, fill: '#e3c48f' }, svg);
-    el('rect', { x: 320, y: 14, width: 30, height: 492, fill: '#5a3a22' }, svg);
-    // Лотки для выброшенных шашек
-    el('rect', { x: 680, y: 0, width: 56, height: 520, rx: 12, fill: '#4a2f1c' }, svg);
+    const bx = boardX(), tx = trayX();
+    el('rect', { x: bx, y: 0, width: BW, height: 520, rx: 16, fill: '#5a3a22' }, svg);
+    el('rect', { x: bx + 14, y: 14, width: 642, height: 492, rx: 6, fill: '#e3c48f' }, svg);
+    el('rect', { x: bx + 320, y: 14, width: 30, height: 492, fill: '#5a3a22' }, svg);
+    el('rect', { x: tx, y: 0, width: 56, height: 520, rx: 12, fill: '#4a2f1c' }, svg);
 
     for (let idx = 0; idx < 24; idx++) {
       const { top, c } = slot(idx);
@@ -167,29 +265,31 @@
       el('rect', { x, y: top ? 14 : 260, width: 50, height: 246, fill: 'transparent' }, grp);
       const tip = top ? 230 : 290;
       const base = top ? 14 : 506;
-      el('polygon', {
-        points: `${x + 2},${base} ${x + 48},${base} ${x + 25},${tip}`,
-        fill: c % 2 === 0 ? '#8c3b2a' : '#2f4a3d',
-        opacity: last.has(idx) ? 1 : 0.9,
-      }, grp);
-      if (targets.has(idx)) {
-        el('polygon', { points: `${x + 2},${base} ${x + 48},${base} ${x + 25},${tip}`, fill: '#6fe08a', opacity: 0.55 }, grp);
+      const tri = `${x + 2},${base} ${x + 48},${base} ${x + 25},${tip}`;
+      const colorIdx = flipped ? 11 - c : c;
+      el('polygon', { points: tri, fill: colorIdx % 2 === 0 ? '#8c3b2a' : '#2f4a3d', opacity: last.has(idx) ? 1 : 0.9 }, grp);
+      const tgt = tmap.get(idx);
+      if (tgt) {
+        el('polygon', { points: tri, fill: '#6fe08a', opacity: 0.55 }, grp);
+        // Подпись: сколько кубиков уйдёт на ход (например, 3+5)
+        if (tgt.dice.length > 1) {
+          const ty = top ? 250 : 278;
+          el('rect', { x: x + 3, y: ty - 13, width: 44, height: 18, rx: 9, fill: '#1d2722', opacity: 0.85, 'pointer-events': 'none' }, grp);
+          const t = el('text', { x: x + 25, y: ty + 1, 'text-anchor': 'middle', 'font-size': 12, 'font-weight': 700, fill: '#6fe08a', 'pointer-events': 'none' }, grp);
+          t.textContent = tgt.dice.join('+');
+        }
       }
-      // Шашки
-      const p = g.points[idx];
-      const shown = Math.min(p.count, 5);
-      for (let k = 0; k < shown; k++) {
-        const cy = top ? 14 + 23 + k * 44 : 506 - 23 - k * 44;
-        const isTop = k === shown - 1;
-        const ring = isTop && selected === idx ? '#ffd35a' : isTop && sources.has(idx) ? '#6fe08a' : p.color === 'w' ? '#b9ad95' : '#6a5a50';
-        const circ = el('circle', {
-          cx: x + 25, cy, r: 21,
-          fill: p.color === 'w' ? '#f4efe4' : '#2a2320',
-          stroke: ring, 'stroke-width': isTop && (selected === idx || sources.has(idx)) ? 4 : 2,
-        }, grp);
+      const p = points[idx];
+      const n = Math.min(p.count, 5);
+      for (let k = 0; k < n; k++) {
+        const { x: cx, y: cy } = checkerXY(idx, k);
+        const isTop = k === n - 1;
+        const hi = isTop && (selected === idx || sources.has(idx));
+        const ring = isTop && selected === idx ? '#ffd35a' : hi ? '#6fe08a' : p.color === 'w' ? '#b9ad95' : '#6a5a50';
+        const circ = el('circle', { cx, cy, r: 21, fill: p.color === 'w' ? '#f4efe4' : '#2a2320', stroke: ring, 'stroke-width': hi ? 4 : 2 }, grp);
         if (isTop && sources.has(idx) && selected === null) circ.classList.add('src');
         if (isTop && p.count > 5) {
-          const t = el('text', { x: x + 25, y: cy + 6, 'text-anchor': 'middle', 'font-size': 17, 'font-weight': 700, 'pointer-events': 'none', fill: p.color === 'w' ? '#2a2320' : '#f4efe4' }, grp);
+          const t = el('text', { x: cx, y: cy + 6, 'text-anchor': 'middle', 'font-size': 17, 'font-weight': 700, 'pointer-events': 'none', fill: p.color === 'w' ? '#2a2320' : '#f4efe4' }, grp);
           t.textContent = p.count;
         }
       }
@@ -197,30 +297,30 @@
 
     // Выброшенные шашки: свои снизу, соперника сверху
     const me = view(), opp = me === 'w' ? 'b' : 'w';
-    const trayOff = (color, top) => {
-      for (let k = 0; k < g.off[color]; k++) {
-        const y = top ? 14 + k * 15 : 506 - 12 - k * 15;
-        el('rect', { x: 688, y, width: 40, height: 12, rx: 3, fill: color === 'w' ? '#f4efe4' : '#2a2320', stroke: '#000', 'stroke-opacity': 0.3 }, svg);
+    for (const color of [opp, me]) {
+      for (let k = 0; k < offs[color]; k++) {
+        const { y } = trayXY(color, k);
+        el('rect', { x: tx + 8, y: y - 6, width: 40, height: 12, rx: 3, fill: color === 'w' ? '#f4efe4' : '#2a2320', stroke: '#000', 'stroke-opacity': 0.3 }, svg);
       }
-    };
-    trayOff(opp, true);
-    trayOff(me, false);
-    if (targets.has('off')) {
-      const hit = el('rect', { x: 682, y: 262, width: 52, height: 254, rx: 10, fill: '#6fe08a', opacity: 0.5, class: 'pt', 'data-idx': 'off' }, svg);
-      hit.classList.add('src');
+    }
+    const offT = tmap.get('off');
+    if (offT) {
+      const hit = el('g', { class: 'pt', 'data-idx': 'off' }, svg);
+      el('rect', { x: tx + 2, y: 262, width: 52, height: 254, rx: 10, fill: '#6fe08a', opacity: 0.5, class: 'src' }, hit);
+      if (offT.dice.length > 1) {
+        const t = el('text', { x: tx + 28, y: 390, 'text-anchor': 'middle', 'font-size': 12, 'font-weight': 700, fill: '#1d2722', 'pointer-events': 'none' }, hit);
+        t.textContent = offT.dice.join('+');
+      }
     }
 
-    // Кубики
     drawDice(svg, g);
-
-    renderPanel(g, legal);
+    if (!override) renderPanel(g, interactive ? g.legal : []);
   }
 
   function drawDice(svg, g) {
     if (!g.dice.length) return;
     const doubles = g.dice[0] === g.dice[1];
     const values = doubles ? [g.dice[0], g.dice[0], g.dice[0], g.dice[0]] : g.dice;
-    // Какие кубики уже сыграны
     const left = [...g.remaining];
     const used = values.map((v) => {
       const i = left.indexOf(v);
@@ -228,7 +328,8 @@
       return true;
     });
     const size = doubles ? 32 : 40;
-    const cx0 = 485 - (values.length * (size + 10)) / 2;
+    const center = boardX() + (flipped ? 185 : 485);
+    const cx0 = center - (values.length * (size + 10)) / 2;
     const color = g.turn === 'w' ? '#f4efe4' : '#2a2320';
     const pip = g.turn === 'w' ? '#2a2320' : '#f4efe4';
     const PIPS = { 1: [[1, 1]], 2: [[0, 0], [2, 2]], 3: [[0, 0], [1, 1], [2, 2]], 4: [[0, 0], [2, 0], [0, 2], [2, 2]], 5: [[0, 0], [2, 0], [1, 1], [0, 2], [2, 2]], 6: [[0, 0], [2, 0], [0, 1], [2, 1], [0, 2], [2, 2]] };
@@ -278,7 +379,7 @@
     } else if (legal.length === 0) {
       text = g.remaining.length ? 'Больше ходов нет. Нажмите «Завершить ход».' : 'Все кубики сыграны. Нажмите «Завершить ход».';
     } else {
-      text = selected === null ? 'Выберите шашку (подсвечены зелёным).' : 'Выберите, куда поставить шашку.';
+      text = selected === null ? 'Выберите шашку (подсвечены зелёным).' : 'Выберите, куда поставить шашку. Можно сразу на сумму кубиков.';
     }
     if (g.startRoll && !g.dice.length && g.phase === 'roll') {
       text = `Розыгрыш: белые ${g.startRoll.w}, чёрные ${g.startRoll.b} — начинают ${NAMES[g.turn]}. ` + text;
@@ -290,16 +391,16 @@
   // ---------- Клики по доске ----------
   $('board').addEventListener('click', (e) => {
     const grp = e.target.closest('[data-idx]');
-    if (!grp || !state || !myTurn() || state.game.phase !== 'move') return;
+    if (animating || !grp || !state || !myTurn() || state.game.phase !== 'move') return;
     const raw = grp.getAttribute('data-idx');
     const idx = raw === 'off' ? 'off' : Number(raw);
-    const legal = state.game.legal;
-    if (selected !== null && legal.some((m) => m.from === selected && m.to === idx)) {
+    const targets = state.game.targets;
+    if (selected !== null && targets.some((m) => m.from === selected && m.to === idx)) {
       socket.emit('move', { from: selected, to: idx });
       selected = null;
       return;
     }
-    if (idx !== 'off' && legal.some((m) => m.from === idx)) {
+    if (idx !== 'off' && targets.some((m) => m.from === idx)) {
       selected = selected === idx ? null : idx;
     } else {
       selected = null;

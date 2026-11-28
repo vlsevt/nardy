@@ -96,7 +96,7 @@ io.on('connection', (socket) => {
   }
 
   socket.on('roll', () => act((c) => game.roll(room.game, c)));
-  socket.on('move', ({ from, to }) => act((c) => game.move(room.game, c, from, to)));
+  socket.on('move', ({ from, to }) => act((c) => game.moveTo(room.game, c, from, to)));
   socket.on('undo', () => act((c) => game.undo(room.game, c)));
   socket.on('endTurn', () => act((c) => game.endTurn(room.game, c)));
 

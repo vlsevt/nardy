@@ -219,6 +219,49 @@ function move(s, color, from, to) {
   return null;
 }
 
+function cloneGame(s) {
+  return JSON.parse(JSON.stringify(s));
+}
+
+// Все клетки, куда можно дойти одной шашкой за один или несколько кубиков подряд
+// (например, при 3 и 5 — сразу на 8). Каждый промежуточный шаг должен быть разрешён.
+function legalTargets(s) {
+  if (s.phase !== 'move') return [];
+  const found = new Map();
+  function dfs(state, origin, at, path, dice) {
+    for (const st of legalSteps(state)) {
+      if (st.from !== at) continue;
+      const nextPath = [...path, { from: st.from, to: st.to }];
+      const nextDice = [...dice, st.die];
+      const key = origin + '|' + st.to;
+      const prev = found.get(key);
+      if (!prev || prev.path.length > nextPath.length) {
+        found.set(key, { from: origin, to: st.to, dice: nextDice, path: nextPath });
+      }
+      if (st.to === 'off') continue;
+      const n = cloneGame(state);
+      move(n, n.turn, st.from, st.to);
+      if (n.phase === 'move') dfs(n, origin, st.to, nextPath, nextDice);
+    }
+  }
+  const origins = [...new Set(legalSteps(s).map((st) => st.from))];
+  for (const o of origins) dfs(s, o, o, [], []);
+  return [...found.values()];
+}
+
+// Ход с выбором любой доступной клетки: одиночный шаг или цепочка кубиков
+function moveTo(s, color, from, to) {
+  if (s.phase !== 'move' || s.turn !== color) return 'Сейчас не ваш ход';
+  if (legalSteps(s).some((st) => st.from === from && st.to === to)) return move(s, color, from, to);
+  const t = legalTargets(s).find((x) => x.from === from && x.to === to);
+  if (!t) return 'Так ходить нельзя';
+  for (const step of t.path) {
+    const err = move(s, color, step.from, step.to);
+    if (err) return err;
+  }
+  return null;
+}
+
 function undo(s, color) {
   if (s.phase !== 'move' || s.turn !== color || !s.snapshot) return 'Нечего отменять';
   Object.assign(s, clonePos(s.snapshot));
@@ -252,10 +295,11 @@ function publicState(s) {
     lastMove: s.lastMove,
     canUndo: s.phase === 'move' && s.lastMove.length > 0,
     legal: legalSteps(s),
+    targets: legalTargets(s).map(({ from, to, dice, path }) => ({ from, to, dice, path })),
   };
 }
 
 module.exports = {
-  OTHER, posOf, idxOf, newGame, startGame, roll, move, undo, endTurn,
-  legalSteps, publicState, blockIsLegal,
+  OTHER, posOf, idxOf, newGame, startGame, roll, move, moveTo, undo, endTurn,
+  legalSteps, legalTargets, publicState, blockIsLegal,
 };
