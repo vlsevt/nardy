@@ -55,6 +55,24 @@ function broadcast(room) {
   });
 }
 
+// «Белые» всегда играют белыми, «Чёрные» — чёрными. Если выбор фишек этому противоречит,
+// игроки меняются сторонами (до начала розыгрыша первого хода)
+function fixSides(room) {
+  const g = room.game;
+  if (g.phase !== 'opening' || g.sidesFixed) return;
+  g.sidesFixed = true;
+  if (g.skins.w !== 'black' && g.skins.b !== 'white') return;
+  const sw = (o) => { const t = o.w; o.w = o.b; o.b = t; };
+  sw(room.seats); sw(g.skins); sw(g.skinPick); sw(g.banned); sw(room.score); sw(room.rematch);
+  // сообщаем каждому подключённому его новую сторону
+  for (const id of io.sockets.adapter.rooms.get(room.code) || []) {
+    const sock = io.sockets.sockets.get(id);
+    const t = sock && sock.data.token;
+    const color = room.seats.w && room.seats.w.token === t ? 'w' : room.seats.b && room.seats.b.token === t ? 'b' : null;
+    if (sock) sock.emit('seat', { color });
+  }
+}
+
 function clean(str, max) {
   return String(str || '').replace(/[\u0000-\u001f]/g, '').trim().slice(0, max);
 }
@@ -107,7 +125,11 @@ io.on('connection', (socket) => {
   // NARDY_TEST_DICE=6,6 — только для локальной проверки (на сервере не задаётся)
   const testDice = process.env.NARDY_TEST_DICE ? process.env.NARDY_TEST_DICE.split(',').map(Number) : null;
   socket.on('roll', () => act((c) => game.roll(room.game, c, room.game.phase === 'opening' ? null : testDice)));
-  socket.on('skin', (skin) => act((c) => game.pickSkin(room.game, c, String(skin))));
+  socket.on('skin', (skin) => act((c) => {
+    const err = game.pickSkin(room.game, c, String(skin));
+    if (!err) fixSides(room);
+    return err;
+  }));
   socket.on('move', ({ from, to }) => act((c) => game.moveTo(room.game, c, from, to)));
   socket.on('undo', () => act((c) => game.undo(room.game, c)));
   socket.on('endTurn', () => act((c) => game.endTurn(room.game, c)));

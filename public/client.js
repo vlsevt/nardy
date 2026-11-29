@@ -22,6 +22,12 @@
       doubles: [1, 2, 3, 4, 5, 6].map((n) => `/skins/trump/d${n}.mp3`),
       win: '/skins/trump/win.mp3', flag: 'us',
     },
+    ldpr: {
+      name: 'Жириновский', base: 'b', img: '/skins/ldpr.png', sound: '/skins/ldpr.mp3',
+      roll: '/skins/ldpr/roll.mp3',
+      doubles: [1, 2, 3, 4, 5, 6].map((n) => `/skins/ldpr/d${n}.mp3`),
+      win: '/skins/ldpr/win.mp3', flag: '/skins/ldpr/flag.jpg', // флаг — картинка
+    },
   };
 
   const params = new URLSearchParams(location.search);
@@ -265,6 +271,7 @@
     drawStatic();
   });
   socket.on('state', onState);
+  socket.on('seat', (d) => { myColor = d.color; drawStatic(); });
   socket.on('fail', (m) => toast(m));
   socket.on('chat', addChat);
 
@@ -638,12 +645,23 @@
   }
 
   // ---------- Победа: звук набора и развевающийся флаг ----------
+  // Флаги-картинки загружаем заранее, чтобы в момент победы они уже были готовы
+  const flagImages = {};
+  for (const k in SKINS) {
+    const f = SKINS[k].flag;
+    if (f && f.startsWith('/')) { const im = new Image(); im.src = f; flagImages[f] = im; }
+  }
   function drawFlag(kind, w) {
-    const h = kind === 'us' ? Math.round(w * 10 / 19) : Math.round(w * 2 / 3);
+    const img = flagImages[kind];
+    const h = img ? Math.round(w * (img.naturalHeight || 2) / (img.naturalWidth || 3))
+      : kind === 'us' ? Math.round(w * 10 / 19) : Math.round(w * 2 / 3);
     const cv = document.createElement('canvas');
     cv.width = w; cv.height = h;
     const c = cv.getContext('2d');
-    if (kind === 'ru') {
+    if (img) {
+      c.fillStyle = '#1268aa'; c.fillRect(0, 0, w, h);
+      if (img.complete && img.naturalWidth) c.drawImage(img, 0, 0, w, h);
+    } else if (kind === 'ru') {
       ['#ffffff', '#0039a6', '#d52b1e'].forEach((col, i) => { c.fillStyle = col; c.fillRect(0, (i * h) / 3, w, h / 3 + 1); });
     } else {
       const sh = h / 13;
