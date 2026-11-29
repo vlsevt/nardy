@@ -537,24 +537,26 @@
     }
   }
 
+  // Ободок зависит от стороны (белые — светлый, чёрные — тёмный), чтобы соперников всегда
+  // можно было различить; середина шашки — от выбранного набора
   function drawChecker(parent, cx, cy, color, attrs = {}) {
     const g = el('g', attrs, parent);
     const sk = SKINS[skinOf(color)];
-    const w = sk.base === 'w';
+    const side = color === 'w';
     el('circle', { cx: cx + 2.5, cy: cy + 4, r: 23, fill: 'url(#cshadow)' }, g);
+    el('circle', { cx, cy, r: 21.5, fill: `url(#${side ? 'ivory' : 'ebony'})`, stroke: side ? '#8f7a55' : '#000', 'stroke-width': 1 }, g);
     if (sk.img) {
-      // ободок, внутри — картинка
-      el('circle', { cx, cy, r: 21.5, fill: `url(#${w ? 'ivory' : 'ebony'})`, stroke: w ? '#8f7a55' : '#000', 'stroke-width': 1 }, g);
       el('circle', { cx, cy, r: 18.5, fill: `url(#face-${skinOf(color)})` }, g);
-      el('circle', { cx, cy, r: 18.5, fill: 'none', stroke: w ? 'rgba(90,70,40,0.6)' : 'rgba(0,0,0,0.85)', 'stroke-width': 1.2 }, g);
+      el('circle', { cx, cy, r: 18.5, fill: 'none', stroke: side ? 'rgba(90,70,40,0.6)' : 'rgba(0,0,0,0.85)', 'stroke-width': 1.2 }, g);
       el('ellipse', { cx: cx - 7, cy: cy - 9, rx: 8, ry: 4.5, transform: `rotate(-30 ${cx - 7} ${cy - 9})`, fill: 'url(#gloss)', opacity: 0.35 }, g);
       return g;
     }
-    // классика: кость или эбен с выточенными кольцами
-    el('circle', { cx, cy, r: 21, fill: `url(#${w ? 'ivory' : 'ebony'})`, stroke: w ? '#8f7a55' : '#000', 'stroke-width': 1.2 }, g);
-    el('circle', { cx, cy, r: 16, fill: 'none', stroke: w ? 'rgba(110,85,50,0.35)' : 'rgba(0,0,0,0.6)', 'stroke-width': 1.3 }, g);
-    el('circle', { cx: cx - 0.4, cy: cy - 0.6, r: 14.8, fill: 'none', stroke: w ? 'rgba(255,255,255,0.6)' : 'rgba(255,220,190,0.14)', 'stroke-width': 0.9 }, g);
-    el('circle', { cx, cy, r: 6.5, fill: 'none', stroke: w ? 'rgba(110,85,50,0.25)' : 'rgba(0,0,0,0.5)', 'stroke-width': 1 }, g);
+    // классика: середина из кости или эбена (по набору) с выточенными кольцами
+    const w = sk.base === 'w';
+    el('circle', { cx, cy, r: 18.5, fill: `url(#${w ? 'ivory' : 'ebony'})`, stroke: side ? 'rgba(90,70,40,0.6)' : 'rgba(0,0,0,0.85)', 'stroke-width': 1.2 }, g);
+    el('circle', { cx, cy, r: 14.5, fill: 'none', stroke: w ? 'rgba(110,85,50,0.35)' : 'rgba(0,0,0,0.6)', 'stroke-width': 1.3 }, g);
+    el('circle', { cx: cx - 0.4, cy: cy - 0.6, r: 13.4, fill: 'none', stroke: w ? 'rgba(255,255,255,0.6)' : 'rgba(255,220,190,0.14)', 'stroke-width': 0.9 }, g);
+    el('circle', { cx, cy, r: 6, fill: 'none', stroke: w ? 'rgba(110,85,50,0.25)' : 'rgba(0,0,0,0.5)', 'stroke-width': 1 }, g);
     el('ellipse', { cx: cx - 7, cy: cy - 9, rx: 8, ry: 4.5, transform: `rotate(-30 ${cx - 7} ${cy - 9})`, fill: 'url(#gloss)', opacity: w ? 0.75 : 0.28 }, g);
     return g;
   }
@@ -1001,7 +1003,7 @@
     for (const color of [opp, me]) {
       for (let k = 0; k < offs[color]; k++) {
         const { y } = trayXY(color, k);
-        el('rect', { x: tx + 9, y: y - 6, width: 38, height: 12, rx: 4, fill: `url(#${SKINS[skinOf(color)].base === 'w' ? 'offW' : 'offB'})`, stroke: '#000', 'stroke-opacity': 0.5, 'stroke-width': 0.8 }, svg);
+        el('rect', { x: tx + 9, y: y - 6, width: 38, height: 12, rx: 4, fill: `url(#${color === 'w' ? 'offW' : 'offB'})`, stroke: '#000', 'stroke-opacity': 0.5, 'stroke-width': 0.8 }, svg);
       }
     }
     const offT = tmap.get('off');
@@ -1083,7 +1085,11 @@
     const show = (id, on) => $(id).classList.toggle('hidden', !on);
     const diceStage = g.phase === 'opening' || (g.phase === 'skins' && g.duel);
     show('rollBtn', (mine && g.phase === 'roll') || (diceStage && !!myColor && g.opening[myColor] === null));
-    for (const c of ['w', 'b']) $('p' + c).querySelector('.chip').style.background = skinPreviewCss(skinOf(c));
+    for (const c of ['w', 'b']) {
+      const chip = $('p' + c).querySelector('.chip');
+      chip.style.background = skinPreviewCss(skinOf(c));
+      chip.style.border = c === 'w' ? '3px solid #efe3c8' : '3px solid #1a120c';
+    }
     renderSkinPicker(g);
     show('undoBtn', mine && g.phase === 'move');
     show('rematchBtn', !!myColor && g.phase === 'over');
