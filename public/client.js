@@ -30,6 +30,8 @@
     },
     new1: {
       name: 'Новый набор', base: 'b', img: '/skins/new1.png',
+      doubles: [null, null, null, null, null, '/skins/new1/d6.mp3'],
+      win: '/skins/new1/win.mp3', winStream: true, // длинная музыка — играет потоком и стихает с новой партией
       // слот для флага при победе: положите картинку в public/skins/new1/flag.webp
       // (пока файла нет, при победе анимации флага не будет)
       flag: '/skins/new1/flag.webp',
@@ -160,7 +162,7 @@
     for (const k in SKINS) {
       if (SKINS[k].sound) loadSkinSound(SKINS[k].sound);
       if (SKINS[k].roll) loadSkinSound(SKINS[k].roll);
-      if (SKINS[k].win) loadSkinSound(SKINS[k].win);
+      if (SKINS[k].win && !SKINS[k].winStream) loadSkinSound(SKINS[k].win);
       for (const u of SKINS[k].doubles || []) if (u) loadSkinSound(u);
     }
   }
@@ -207,6 +209,7 @@
     muted = !muted;
     localStorage.setItem('nardy-mute', muted ? '1' : '0');
     updateSoundBtn();
+    if (muted) stopWinMusic();
     if (!muted) knock();
   };
   updateSoundBtn();
@@ -600,6 +603,7 @@
     state = s;
     selected = null;
     const g = s.game;
+    if (newGame) stopWinMusic();
     if (seenMove === null || newGame) {
       // первая загрузка или новая партия: начинаем отсчёт заново
       shownLost = null;
@@ -695,9 +699,26 @@
     return cv;
   }
 
+  // Длинная музыка победы: обычный <audio> (не грузится целиком в память), гасится в новой партии
+  const winAudio = new Audio();
+  winAudio.preload = 'none';
+  let winAudioUnlocked = false;
+  function unlockWinAudio() {
+    // iOS разрешает запуск звука только после касания — «разогреваем» элемент
+    if (winAudioUnlocked) return;
+    winAudioUnlocked = true;
+    winAudio.muted = true;
+    winAudio.src = '/silence.mp3';
+    winAudio.play().then(() => { winAudio.pause(); winAudio.muted = false; }).catch(() => { winAudio.muted = false; });
+  }
+  window.addEventListener('pointerdown', unlockWinAudio, { once: true });
+  function stopWinMusic() { try { winAudio.pause(); winAudio.currentTime = 0; } catch {} }
+
   function celebrate(winner) {
     const sk = SKINS[skinOf(winner)];
-    if (sk.win) { loadSkinSound(sk.win); playUrl(sk.win) || setTimeout(() => playUrl(sk.win), 400); }
+    if (sk.win && sk.winStream) {
+      if (!muted) { winAudio.src = sk.win; winAudio.volume = 0.9; winAudio.play().catch(() => {}); }
+    } else if (sk.win) { loadSkinSound(sk.win); playUrl(sk.win) || setTimeout(() => playUrl(sk.win), 400); }
     if (!sk.flag) return;
     const fimg = flagImages[sk.flag];
     if (fimg && !(fimg.complete && fimg.naturalWidth)) return; // картинки флага нет — без анимации
