@@ -29,7 +29,7 @@
       win: '/skins/ldpr/win.mp3', flag: '/skins/ldpr/flag.jpg', // флаг — картинка
     },
     new1: {
-      name: 'Новый набор', base: 'b', img: '/skins/new1.png', sound: '/skins/new1.mp3',
+      name: 'Адольф', base: 'b', img: '/skins/new1.png', sound: '/skins/new1.mp3',
       roll: '/skins/new1/roll.mp3',
       // d5.mp3 и d6.mp3 — свои файлы владельца; dN.mp3 играет на дубле N-N
       doubles: [1, 2, 3, 4, 5, 6].map((n) => `/skins/new1/d${n}.mp3`),
