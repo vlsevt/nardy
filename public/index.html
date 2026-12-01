@@ -61,6 +61,7 @@
         <button id="rematchBtn" class="primary wide">Ещё партию</button>
         <button id="flipBtn" title="Поменять стороны: белые и чёрные меняются местами">🔄 Стороны</button>
         <button id="soundBtn" title="Звук">🔊 Звук</button>
+        <button id="styleBtn" class="wide" title="Доска и эффекты — только для вас">🎨 Оформление</button>
         <button id="moreBtn" class="wide more-btn">☰ Ссылка, чат, меню</button>
       </div>
       <div class="share extra">
@@ -82,6 +83,19 @@
       <h2>📲 Установить «Нарды»</h2>
       <div id="installText"></div>
       <button id="installClose" class="primary">Понятно</button>
+    </div>
+  </div>
+
+  <!-- Оформление: доска и эффект хода (видно только вам) -->
+  <div id="styleModal" class="modal hidden">
+    <div class="card style-card">
+      <h2>🎨 Оформление</h2>
+      <div class="muted">Видно только вам — соперник выбирает своё. Фишки при этом у всех одинаковые.</div>
+      <h3>Доска</h3>
+      <div id="themeList" class="pick-grid"></div>
+      <h3>Эффект при ходе</h3>
+      <div id="fxList" class="pick-grid"></div>
+      <button id="styleClose" class="primary">Готово</button>
     </div>
   </div>
 

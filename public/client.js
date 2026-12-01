@@ -381,38 +381,130 @@
     for (let o = 0; o < 4; o++) { s += a * vnoise(x * f, y * f); f *= 2; a *= 0.5; }
     return s;
   }
-  // Текстура древесины: волокна вдоль x, с волнистостью и мелким шумом
-  function woodTexture(w, h, light, dark, seed, stretch = 1) {
+  // ---------- Оформление доски (у каждого игрока своё, хранится в браузере) ----------
+  const THEMES = {
+    classic: {
+      name: 'Классика',
+      frame: { type: 'wood', light: [92, 52, 28], dark: [38, 18, 8], seed: 11, stretch: 1.2 },
+      field: { type: 'wood', light: [226, 190, 140], dark: [176, 128, 78], seed: 97, stretch: 1.6 },
+      base: '#3a2112',
+      ptA: ['rgba(110,22,14,0.95)', 'rgba(160,52,32,0.9)'], ptB: ['rgba(22,28,22,0.95)', 'rgba(52,66,52,0.9)'],
+      grain: true, inlay: 'rgba(255,225,170,0.35)',
+      hinge: ['#5c4419', '#f0d38a', '#b8913f', '#4a3512'], well: ['#120a05', '#2a170c'],
+    },
+    casino: {
+      name: 'Казино',
+      frame: { type: 'wood', light: [128, 44, 26], dark: [52, 12, 8], seed: 31, stretch: 1.4 },
+      field: { type: 'felt', base: [26, 104, 62], seed: 5 },
+      base: '#3e0f08',
+      ptA: ['rgba(238,226,196,0.96)', 'rgba(212,194,152,0.92)'], ptB: ['rgba(120,14,28,0.96)', 'rgba(170,34,52,0.92)'],
+      inlay: 'rgba(240,200,100,0.75)', inlayW: 1.5,
+      hinge: ['#6b4e12', '#ffe39a', '#d4a63c', '#5a3f0c'], well: ['#0b2a18', '#14432a'],
+    },
+    marble: {
+      name: 'Мрамор',
+      frame: { type: 'marble', base: [38, 40, 46], vein: [170, 170, 182], seed: 7, k: 1 },
+      field: { type: 'marble', base: [238, 236, 230], vein: [150, 150, 162], seed: 42, k: 0.7 },
+      base: '#202228',
+      ptA: ['rgba(18,34,78,0.95)', 'rgba(44,72,128,0.9)'], ptB: ['rgba(150,112,40,0.95)', 'rgba(214,176,90,0.9)'],
+      inlay: 'rgba(255,255,255,0.55)',
+      hinge: ['#4a4d55', '#f2f4f8', '#a9adb7', '#3b3e45'], well: ['#15161a', '#2a2c33'],
+    },
+    neon: {
+      name: 'Неон',
+      frame: { type: 'metal', base: [26, 28, 36], seed: 3 },
+      field: { type: 'felt', base: [16, 20, 42], seed: 9, amp: 6 },
+      base: '#14161c',
+      ptA: ['rgba(0,229,255,0.38)', 'rgba(0,229,255,0.06)'], ptB: ['rgba(255,43,214,0.38)', 'rgba(255,43,214,0.06)'],
+      glow: ['#00e5ff', '#ff2bd6'], inlay: null,
+      hinge: ['#2a2d36', '#8a90a0', '#4c5160', '#1c1e25'], well: ['#07080e', '#141a30'],
+    },
+    ebony: {
+      name: 'Эбен',
+      frame: { type: 'wood', light: [44, 28, 22], dark: [10, 5, 4], seed: 57, stretch: 1.1 },
+      field: { type: 'wood', light: [132, 88, 54], dark: [78, 46, 24], seed: 23, stretch: 1.5 },
+      base: '#120806',
+      ptA: ['rgba(236,224,196,0.95)', 'rgba(206,188,150,0.9)'], ptB: ['rgba(26,16,12,0.95)', 'rgba(58,36,26,0.9)'],
+      grain: true, inlay: 'rgba(230,190,90,0.7)', inlayW: 1.4,
+      hinge: ['#6b4e12', '#ffe39a', '#d4a63c', '#5a3f0c'], well: ['#060302', '#1c0f08'],
+    },
+    sakura: {
+      name: 'Сакура',
+      frame: { type: 'wood', light: [214, 176, 132], dark: [162, 114, 72], seed: 71, stretch: 2 },
+      field: { type: 'felt', base: [246, 234, 222], seed: 13, amp: 5 },
+      base: '#9a6a40',
+      ptA: ['rgba(232,120,150,0.92)', 'rgba(248,170,190,0.85)'], ptB: ['rgba(70,34,58,0.92)', 'rgba(110,60,92,0.85)'],
+      inlay: 'rgba(120,70,50,0.45)',
+      hinge: ['#5c4419', '#f0d38a', '#b8913f', '#4a3512'], well: ['#5e3c22', '#8a5c38'],
+    },
+  };
+  let themeId = THEMES[localStorage.getItem('nardy-theme')] ? localStorage.getItem('nardy-theme') : 'classic';
+
+  // Генераторы текстур. r — разрешение (для превью рисуем мельче, выглядит так же)
+  function texCanvas(w, h, r, pix) {
+    const cw = Math.max(1, Math.round(w * r)), ch = Math.max(1, Math.round(h * r));
     const cv = document.createElement('canvas');
-    cv.width = w; cv.height = h;
+    cv.width = cw; cv.height = ch;
     const cx = cv.getContext('2d');
-    const img = cx.createImageData(w, h);
+    const img = cx.createImageData(cw, ch);
     const d = img.data;
-    for (let y = 0; y < h; y++) {
-      for (let x = 0; x < w; x++) {
-        const n = fbm((x + seed) * 0.006 / stretch, (y + seed) * 0.05);
-        let t = (Math.sin(y * 0.16 + n * 16 + Math.sin(x * 0.004 + seed) * 2) + 1) / 2;
-        t = Math.pow(t, 2.2) * 0.55 + n * 0.45;
-        const fine = (hash(x + seed, y) - 0.5) * 10;
-        const i = (y * w + x) * 4;
-        d[i] = light[0] + (dark[0] - light[0]) * t + fine;
-        d[i + 1] = light[1] + (dark[1] - light[1]) * t + fine;
-        d[i + 2] = light[2] + (dark[2] - light[2]) * t + fine;
-        d[i + 3] = 255;
+    for (let py = 0; py < ch; py++) {
+      for (let px = 0; px < cw; px++) {
+        const c = pix(px / r, py / r);
+        const i = (py * cw + px) * 4;
+        d[i] = c[0]; d[i + 1] = c[1]; d[i + 2] = c[2]; d[i + 3] = 255;
       }
     }
     cx.putImageData(img, 0, 0);
     return cv;
   }
-  let textures = null;
-  function getTextures() {
-    if (!textures) {
-      textures = {
-        frame: woodTexture(W, H, [92, 52, 28], [38, 18, 8], 11, 1.2), // орех
-        field: woodTexture(W, H, [226, 190, 140], [176, 128, 78], 97, 1.6), // светлый дуб
-      };
+  function makeTex(sp, r) {
+    const s = sp.seed || 0;
+    if (sp.type === 'wood') {
+      const { light, dark, stretch = 1 } = sp;
+      return texCanvas(W, H, r, (x, y) => {
+        x = Math.floor(x); y = Math.floor(y);
+        const n = fbm((x + s) * 0.006 / stretch, (y + s) * 0.05);
+        let t = (Math.sin(y * 0.16 + n * 16 + Math.sin(x * 0.004 + s) * 2) + 1) / 2;
+        t = Math.pow(t, 2.2) * 0.55 + n * 0.45;
+        const f = (hash(x + s, y) - 0.5) * 10;
+        return [0, 1, 2].map((k) => light[k] + (dark[k] - light[k]) * t + f);
+      });
     }
-    return textures;
+    if (sp.type === 'felt') {
+      const { base, amp = 10 } = sp;
+      return texCanvas(W, H, r, (x, y) => {
+        x = Math.floor(x); y = Math.floor(y);
+        const n = (fbm((x + s) * 0.02, (y + s) * 0.02) - 0.5) * amp * 2;
+        const f = (hash(x + s, y * 7) - 0.5) * amp * 1.6;
+        return [base[0] + n + f, base[1] + n + f, base[2] + n + f];
+      });
+    }
+    if (sp.type === 'marble') {
+      const { base, vein, k = 1 } = sp;
+      return texCanvas(W, H, r, (x, y) => {
+        const n = fbm((x + s * 50) * 0.0035, (y + s * 30) * 0.0035);
+        const n2 = fbm((x - s * 20) * 0.02, (y + s * 10) * 0.02);
+        const v = Math.abs(Math.sin((x * 0.009 + y * 0.006) * k + n * 7 + n2 * 0.6));
+        const v2 = Math.abs(Math.sin((x * 0.004 - y * 0.011) * k + n * 5 + s));
+        const vv = Math.pow(1 - v, 18) * 0.7 + Math.pow(1 - v, 4) * 0.12 + Math.pow(1 - v2, 26) * 0.4;
+        const cloud = (fbm((x + s) * 0.005, (y - s) * 0.005) - 0.5) * 22 + (hash(Math.floor(x), Math.floor(y)) - 0.5) * 4;
+        return [0, 1, 2].map((i) => base[i] + cloud + (vein[i] - base[i]) * vv);
+      });
+    }
+    // metal: шлифованный тёмный металл
+    const { base } = sp;
+    return texCanvas(W, H, r, (x, y) => {
+      y = Math.floor(y);
+      const n = (fbm(x * 0.002 + s, y * 0.9) - 0.5) * 22 + (hash(Math.floor(x), y) - 0.5) * 6;
+      return [base[0] + n, base[1] + n, base[2] + n * 1.2];
+    });
+  }
+  const texCache = {};
+  function getTextures(th, r) {
+    const key = th + '@' + r;
+    if (!texCache[key]) texCache[key] = { frame: makeTex(THEMES[th].frame, r), field: makeTex(THEMES[th].field, r) };
+    return texCache[key];
   }
 
   function roundRect(cx, x, y, w, h, r) {
@@ -425,46 +517,57 @@
     cx.closePath();
   }
 
-  function drawStatic() {
-    const S = 2; // чёткость
+  // Рисует всю доску темы в canvas. S — масштаб (2 — для игры, 0.3 — для превью)
+  function drawBoardCanvas(th, S, r) {
+    const T = THEMES[th];
     const cv = document.createElement('canvas');
-    cv.width = W * S; cv.height = H * S;
+    cv.width = Math.round(W * S); cv.height = Math.round(H * S);
     const cx = cv.getContext('2d');
     cx.scale(S, S);
-    const t = getTextures();
+    const t = getTextures(th, r);
     const bx = boardX(), tx = trayX();
+    const blit = (img) => cx.drawImage(img, 0, 0, W, H);
 
-    // Рама из ореха
+    // Рама
     cx.save();
     cx.shadowColor = 'rgba(0,0,0,0.55)'; cx.shadowBlur = 18; cx.shadowOffsetY = 6;
-    roundRect(cx, bx + 2, 2, BW - 4, H - 4, 16); cx.fillStyle = '#3a2112'; cx.fill();
+    roundRect(cx, bx + 2, 2, BW - 4, H - 4, 16); cx.fillStyle = T.base; cx.fill();
     cx.restore();
-    cx.save(); roundRect(cx, bx + 2, 2, BW - 4, H - 4, 16); cx.clip(); cx.drawImage(t.frame, 0, 0);
+    cx.save(); roundRect(cx, bx + 2, 2, BW - 4, H - 4, 16); cx.clip(); blit(t.frame);
     const bev = cx.createLinearGradient(bx, 0, bx + BW, H);
-    bev.addColorStop(0, 'rgba(255,220,170,0.18)'); bev.addColorStop(0.5, 'rgba(0,0,0,0)'); bev.addColorStop(1, 'rgba(0,0,0,0.35)');
+    bev.addColorStop(0, 'rgba(255,230,190,0.18)'); bev.addColorStop(0.5, 'rgba(0,0,0,0)'); bev.addColorStop(1, 'rgba(0,0,0,0.35)');
     cx.fillStyle = bev; cx.fillRect(bx, 0, BW, H);
+    if (T.glow) { // неоновая подсветка по краю рамы
+      roundRect(cx, bx + 6, 6, BW - 12, H - 12, 13);
+      cx.shadowColor = T.glow[0]; cx.shadowBlur = 10; cx.strokeStyle = T.glow[0]; cx.lineWidth = 1.6; cx.stroke();
+    }
     cx.restore();
 
-    // Игровое поле (две половины) — светлое дерево
+    // Игровое поле (две половины)
     for (const [x0, w0] of [[bx + 14, 306], [bx + 350, 306]]) {
       cx.save();
       roundRect(cx, x0, 14, w0, 492, 4); cx.clip();
-      cx.drawImage(t.field, 0, 0);
-      // Треугольники (пункты): инкрустация красным деревом и эбеном
+      blit(t.field);
       for (let c = 0; c < 12; c++) {
         const x = colX(c);
         if (x < x0 || x >= x0 + w0) continue;
-        const red = colorIdxOf(c) % 2 === 0;
+        const a = colorIdxOf(c) % 2 === 0;
+        const cols = a ? T.ptA : T.ptB;
         for (const top of [true, false]) {
           const base = top ? 14 : 506, tip = top ? 228 : 292;
+          const tri = () => { cx.beginPath(); cx.moveTo(x + 3, base); cx.lineTo(x + 47, base); cx.lineTo(x + 25, tip); cx.closePath(); };
           const g = cx.createLinearGradient(0, base, 0, tip);
-          if (red) { g.addColorStop(0, 'rgba(110,22,14,0.95)'); g.addColorStop(1, 'rgba(160,52,32,0.9)'); }
-          else { g.addColorStop(0, 'rgba(22,28,22,0.95)'); g.addColorStop(1, 'rgba(52,66,52,0.9)'); }
-          cx.beginPath(); cx.moveTo(x + 3, base); cx.lineTo(x + 47, base); cx.lineTo(x + 25, tip); cx.closePath();
-          cx.fillStyle = g; cx.fill();
-          cx.save(); cx.clip(); cx.globalAlpha = 0.18; cx.globalCompositeOperation = 'overlay'; cx.drawImage(t.frame, 0, 0); cx.restore();
-          cx.beginPath(); cx.moveTo(x + 3, base); cx.lineTo(x + 47, base); cx.lineTo(x + 25, tip); cx.closePath();
-          cx.strokeStyle = 'rgba(255,225,170,0.35)'; cx.lineWidth = 1; cx.stroke();
+          g.addColorStop(0, cols[0]); g.addColorStop(1, cols[1]);
+          tri(); cx.fillStyle = g; cx.fill();
+          if (T.grain) { cx.save(); cx.clip(); cx.globalAlpha = 0.18; cx.globalCompositeOperation = 'overlay'; blit(t.frame); cx.restore(); }
+          if (T.glow) {
+            cx.save(); tri();
+            const gc = T.glow[a ? 0 : 1];
+            cx.shadowColor = gc; cx.shadowBlur = 9; cx.strokeStyle = gc; cx.lineWidth = 1.8; cx.lineJoin = 'round'; cx.stroke();
+            cx.restore();
+          } else if (T.inlay) {
+            tri(); cx.strokeStyle = T.inlay; cx.lineWidth = T.inlayW || 1; cx.stroke();
+          }
         }
       }
       // внутренняя тень от рамы
@@ -480,40 +583,45 @@
         g.addColorStop(0, 'rgba(0,0,0,0.45)'); g.addColorStop(1, 'rgba(0,0,0,0)');
         cx.fillStyle = g; cx.fillRect(rx, ry, rw, rh);
       }
-      // лёгкий лак
+      // лак / блик
       const gl = cx.createLinearGradient(x0, 14, x0 + w0, 506);
       gl.addColorStop(0, 'rgba(255,255,255,0.08)'); gl.addColorStop(0.45, 'rgba(255,255,255,0)'); gl.addColorStop(1, 'rgba(0,0,0,0.12)');
       cx.fillStyle = gl; cx.fillRect(x0, 14, w0, 492);
       cx.restore();
     }
 
-    // Латунные петли на перегородке
+    // Петли на перегородке
+    const hg = T.hinge;
     for (const hy of [70, 386]) {
       const g = cx.createLinearGradient(bx + 324, 0, bx + 346, 0);
-      g.addColorStop(0, '#5c4419'); g.addColorStop(0.3, '#f0d38a'); g.addColorStop(0.55, '#b8913f'); g.addColorStop(1, '#4a3512');
+      g.addColorStop(0, hg[0]); g.addColorStop(0.3, hg[1]); g.addColorStop(0.55, hg[2]); g.addColorStop(1, hg[3]);
       roundRect(cx, bx + 325, hy, 20, 64, 3); cx.fillStyle = g; cx.fill();
       cx.strokeStyle = 'rgba(0,0,0,0.45)'; cx.lineWidth = 1; cx.stroke();
-      // сочленения петли
-      cx.strokeStyle = 'rgba(60,40,10,0.6)';
+      cx.strokeStyle = 'rgba(0,0,0,0.45)';
       for (const ly of [hy + 21, hy + 43]) { cx.beginPath(); cx.moveTo(bx + 325, ly); cx.lineTo(bx + 345, ly); cx.stroke(); }
       for (const sy of [hy + 10, hy + 32, hy + 54]) {
-        cx.beginPath(); cx.arc(bx + 335, sy, 2.4, 0, Math.PI * 2); cx.fillStyle = '#3a2a0e'; cx.fill();
-        cx.beginPath(); cx.moveTo(bx + 333.3, sy); cx.lineTo(bx + 336.7, sy); cx.strokeStyle = '#c9a25a'; cx.stroke();
+        cx.beginPath(); cx.arc(bx + 335, sy, 2.4, 0, Math.PI * 2); cx.fillStyle = 'rgba(0,0,0,0.55)'; cx.fill();
+        cx.beginPath(); cx.moveTo(bx + 333.3, sy); cx.lineTo(bx + 336.7, sy); cx.strokeStyle = hg[2]; cx.stroke();
       }
     }
 
     // Лоток для выброшенных шашек
     cx.save();
     cx.shadowColor = 'rgba(0,0,0,0.5)'; cx.shadowBlur = 14; cx.shadowOffsetY = 5;
-    roundRect(cx, tx + 2, 2, 52, H - 4, 12); cx.fillStyle = '#3a2112'; cx.fill();
+    roundRect(cx, tx + 2, 2, 52, H - 4, 12); cx.fillStyle = T.base; cx.fill();
     cx.restore();
-    cx.save(); roundRect(cx, tx + 2, 2, 52, H - 4, 12); cx.clip(); cx.drawImage(t.frame, 0, 0);
+    cx.save(); roundRect(cx, tx + 2, 2, 52, H - 4, 12); cx.clip(); blit(t.frame);
     roundRect(cx, tx + 8, 10, 40, H - 20, 7);
     const well = cx.createLinearGradient(tx + 8, 0, tx + 48, 0);
-    well.addColorStop(0, '#120a05'); well.addColorStop(0.5, '#2a170c'); well.addColorStop(1, '#120a05');
+    well.addColorStop(0, T.well[0]); well.addColorStop(0.5, T.well[1]); well.addColorStop(1, T.well[0]);
     cx.fillStyle = well; cx.fill();
+    if (T.glow) { cx.shadowColor = T.glow[1]; cx.shadowBlur = 8; cx.strokeStyle = T.glow[1]; cx.lineWidth = 1.4; cx.stroke(); }
     cx.restore();
+    return cv;
+  }
 
+  function drawStatic() {
+    const cv = drawBoardCanvas(themeId, 2, 1);
     // PNG с прозрачностью (JPEG дал бы чёрный фон вокруг рамы)
     cv.toBlob((blob) => {
       if (!blob) return;
@@ -522,6 +630,7 @@
       img.setAttribute('href', URL.createObjectURL(blob));
       if (old && old.startsWith('blob:')) URL.revokeObjectURL(old);
     }, 'image/png');
+    document.body.dataset.theme = themeId;
   }
 
   // Общие градиенты для шашек и кубиков
@@ -856,7 +965,7 @@
       else { pts[st.to].color = color; pts[st.to].count++; }
       render({ points: pts, off });
       moveSound(color);
-      boom(b.x, b.y);
+      landFx(b.x, b.y);
       await sleep(120);
     }
   }
@@ -886,51 +995,263 @@
     });
   }
 
-  // Маленький взрыв при приземлении
-  function boom(x, y) {
-    const g = el('g', { 'pointer-events': 'none' }, $('layerFx'));
-    const ring = el('circle', { cx: x, cy: y, r: 22, fill: 'none', stroke: '#ff9f1c', 'stroke-width': 5 }, g);
-    const flash = el('circle', { cx: x, cy: y, r: 26, fill: '#ffd35a', opacity: 0.7 }, g);
-    const colors = ['#ffb703', '#fb8500', '#e63946', '#ffd35a', '#8d6e63'];
-    const sparks = [];
-    for (let i = 0; i < 12; i++) {
-      const ang = (Math.PI * 2 * i) / 12 + Math.random() * 0.4;
-      const sp = el('circle', { r: 3 + Math.random() * 3, fill: colors[i % colors.length] }, g);
-      sparks.push({ sp, ang, dist: 34 + Math.random() * 26 });
-    }
-    const puffs = [];
-    for (let i = 0; i < 5; i++) {
-      const ang = Math.PI * 2 * Math.random();
-      const p = el('circle', { fill: '#a89a6a', opacity: 0.55 }, g);
-      puffs.push({ p, ang, d: 18 + Math.random() * 12 });
-    }
-    const t0 = performance.now(), dur = 520;
+  // ---------- Эффекты при приземлении шашки (у каждого свой) ----------
+  // Общий цикл анимации: fn(t, e) на каждый кадр, t — 0..1, e — плавное замедление
+  function anim(g, dur, fn) {
+    const t0 = performance.now();
     function frame(now) {
       const t = Math.min(1, (now - t0) / dur);
-      const e = 1 - Math.pow(1 - t, 3);
-      ring.setAttribute('r', 22 + e * 28);
-      ring.setAttribute('opacity', 1 - t);
-      ring.setAttribute('stroke-width', 5 * (1 - t) + 0.5);
-      flash.setAttribute('r', 26 + e * 10);
-      flash.setAttribute('opacity', 0.7 * (1 - Math.min(1, t * 2.5)));
-      for (const s of sparks) {
-        const d = 22 + e * s.dist;
-        s.sp.setAttribute('cx', x + Math.cos(s.ang) * d);
-        s.sp.setAttribute('cy', y + Math.sin(s.ang) * d);
-        s.sp.setAttribute('opacity', 1 - t);
-      }
-      for (const p of puffs) {
-        const d = 16 + e * p.d;
-        p.p.setAttribute('cx', x + Math.cos(p.ang) * d);
-        p.p.setAttribute('cy', y + Math.sin(p.ang) * d);
-        p.p.setAttribute('r', 6 + e * 9);
-        p.p.setAttribute('opacity', 0.55 * (1 - t));
-      }
+      fn(t, 1 - Math.pow(1 - t, 3));
       if (t < 1) requestAnimationFrame(frame);
       else g.remove();
     }
     requestAnimationFrame(frame);
   }
+  const rnd = (a, b) => a + Math.random() * (b - a);
+  const STAR = (r) => {
+    let d = '';
+    for (let i = 0; i < 10; i++) {
+      const rr = i % 2 ? r * 0.42 : r, a = -Math.PI / 2 + (i * Math.PI) / 5;
+      d += (i ? 'L' : 'M') + (Math.cos(a) * rr).toFixed(2) + ' ' + (Math.sin(a) * rr).toFixed(2);
+    }
+    return d + 'Z';
+  };
+  const HEART = 'M0 3.5C-1-1-7-1.5-7 3c0 3 4 5.5 7 8.5 3-3 7-5.5 7-8.5 0-4.5-6-4-7 .5Z';
+
+  const FX = {
+    boom: { name: 'Взрыв', run(L, x, y) {
+      const g = el('g', { 'pointer-events': 'none' }, L);
+      const ring = el('circle', { cx: x, cy: y, r: 22, fill: 'none', stroke: '#ff9f1c', 'stroke-width': 5 }, g);
+      const flash = el('circle', { cx: x, cy: y, r: 26, fill: '#ffd35a', opacity: 0.7 }, g);
+      const colors = ['#ffb703', '#fb8500', '#e63946', '#ffd35a', '#8d6e63'];
+      const sparks = [];
+      for (let i = 0; i < 12; i++) {
+        const ang = (Math.PI * 2 * i) / 12 + Math.random() * 0.4;
+        sparks.push({ sp: el('circle', { r: 3 + Math.random() * 3, fill: colors[i % colors.length] }, g), ang, dist: 34 + Math.random() * 26 });
+      }
+      const puffs = [];
+      for (let i = 0; i < 5; i++) puffs.push({ p: el('circle', { fill: '#a89a6a', opacity: 0.55 }, g), ang: Math.PI * 2 * Math.random(), d: 18 + Math.random() * 12 });
+      anim(g, 520, (t, e) => {
+        ring.setAttribute('r', 22 + e * 28); ring.setAttribute('opacity', 1 - t); ring.setAttribute('stroke-width', 5 * (1 - t) + 0.5);
+        flash.setAttribute('r', 26 + e * 10); flash.setAttribute('opacity', 0.7 * (1 - Math.min(1, t * 2.5)));
+        for (const s of sparks) {
+          const d = 22 + e * s.dist;
+          s.sp.setAttribute('cx', x + Math.cos(s.ang) * d); s.sp.setAttribute('cy', y + Math.sin(s.ang) * d); s.sp.setAttribute('opacity', 1 - t);
+        }
+        for (const p of puffs) {
+          const d = 16 + e * p.d;
+          p.p.setAttribute('cx', x + Math.cos(p.ang) * d); p.p.setAttribute('cy', y + Math.sin(p.ang) * d);
+          p.p.setAttribute('r', 6 + e * 9); p.p.setAttribute('opacity', 0.55 * (1 - t));
+        }
+      });
+    } },
+
+    dust: { name: 'Пыль', run(L, x, y) {
+      const g = el('g', { 'pointer-events': 'none' }, L);
+      const puffs = [];
+      for (let i = 0; i < 9; i++) {
+        const ang = (Math.PI * 2 * i) / 9 + rnd(-0.3, 0.3);
+        puffs.push({ p: el('circle', { fill: i % 2 ? '#cbb994' : '#a8977a' }, g), ang, d: rnd(20, 34), r: rnd(5, 9) });
+      }
+      const grit = [];
+      for (let i = 0; i < 10; i++) grit.push({ p: el('circle', { r: rnd(1, 2.2), fill: '#7d6b50' }, g), ang: rnd(0, 6.28), d: rnd(26, 46) });
+      anim(g, 700, (t, e) => {
+        for (const p of puffs) {
+          const d = 14 + e * p.d;
+          p.p.setAttribute('cx', x + Math.cos(p.ang) * d); p.p.setAttribute('cy', y + Math.sin(p.ang) * d * 0.75 - e * 6);
+          p.p.setAttribute('r', p.r + e * 10); p.p.setAttribute('opacity', 0.5 * (1 - t));
+        }
+        for (const s of grit) {
+          const d = 18 + e * s.d;
+          s.p.setAttribute('cx', x + Math.cos(s.ang) * d); s.p.setAttribute('cy', y + Math.sin(s.ang) * d + t * t * 10);
+          s.p.setAttribute('opacity', 1 - t);
+        }
+      });
+    } },
+
+    stars: { name: 'Звёзды', run(L, x, y) {
+      const g = el('g', { 'pointer-events': 'none' }, L);
+      const glow = el('circle', { cx: x, cy: y, r: 24, fill: '#fff6c8', opacity: 0.6 }, g);
+      const st = [];
+      const cols = ['#ffd700', '#fff3a0', '#ffe066', '#ffffff', '#ffc94d'];
+      for (let i = 0; i < 8; i++) {
+        const ang = (Math.PI * 2 * i) / 8 + rnd(-0.2, 0.2);
+        st.push({ p: el('path', { d: STAR(rnd(5, 8)), fill: cols[i % 5], stroke: '#b8860b', 'stroke-width': 0.6 }, g), ang, d: rnd(30, 50), spin: rnd(-400, 400) });
+      }
+      anim(g, 750, (t, e) => {
+        glow.setAttribute('r', 24 + e * 14); glow.setAttribute('opacity', 0.6 * (1 - Math.min(1, t * 2)));
+        for (const s of st) {
+          const d = 16 + e * s.d;
+          const tw = 0.75 + 0.25 * Math.sin(t * 30 + s.ang * 5);
+          s.p.setAttribute('transform', `translate(${x + Math.cos(s.ang) * d} ${y + Math.sin(s.ang) * d}) rotate(${s.spin * t}) scale(${(1 - t * 0.5) * tw})`);
+          s.p.setAttribute('opacity', t < 0.6 ? 1 : (1 - t) / 0.4);
+        }
+      });
+    } },
+
+    ripple: { name: 'Круги на воде', run(L, x, y) {
+      const g = el('g', { 'pointer-events': 'none' }, L);
+      const rings = [0, 1, 2].map((i) => ({ c: el('ellipse', { cx: x, cy: y, fill: 'none', stroke: i === 1 ? '#bfe9ff' : '#5ec8ff', 'stroke-width': 3 }, g), delay: i * 0.18 }));
+      const drops = [];
+      for (let i = 0; i < 6; i++) drops.push({ p: el('circle', { r: rnd(1.5, 2.6), fill: '#9fdcff' }, g), ang: rnd(Math.PI * 1.1, Math.PI * 1.9), v: rnd(28, 44) });
+      anim(g, 900, (t) => {
+        for (const r of rings) {
+          const k = Math.max(0, Math.min(1, (t - r.delay) / (1 - 0.36)));
+          const e = 1 - Math.pow(1 - k, 2);
+          r.c.setAttribute('rx', 20 + e * 40); r.c.setAttribute('ry', (20 + e * 40) * 0.8);
+          r.c.setAttribute('opacity', k > 0 ? 0.9 * (1 - k) : 0); r.c.setAttribute('stroke-width', 3.2 * (1 - k) + 0.4);
+        }
+        for (const d of drops) {
+          const tt = Math.min(1, t * 1.6);
+          d.p.setAttribute('cx', x + Math.cos(d.ang) * d.v * tt);
+          d.p.setAttribute('cy', y + Math.sin(d.ang) * d.v * tt + 60 * tt * tt);
+          d.p.setAttribute('opacity', tt < 1 ? 1 - tt * 0.6 : 0);
+        }
+      });
+    } },
+
+    confetti: { name: 'Конфетти', run(L, x, y) {
+      const g = el('g', { 'pointer-events': 'none' }, L);
+      const cols = ['#e63946', '#f4a261', '#2a9d8f', '#4361ee', '#ffd60a', '#ff5ccd', '#80ed99'];
+      const ps = [];
+      for (let i = 0; i < 18; i++) {
+        ps.push({
+          p: el('rect', { x: -3, y: -1.6, width: rnd(5, 7), height: rnd(2.6, 3.6), fill: cols[i % cols.length] }, g),
+          vx: rnd(-70, 70), vy: rnd(-120, -60), rot: rnd(0, 360), vr: rnd(-720, 720), flip: rnd(8, 16),
+        });
+      }
+      anim(g, 1000, (t) => {
+        for (const p of ps) {
+          const px = x + p.vx * t, py = y + p.vy * t + 170 * t * t;
+          p.p.setAttribute('transform', `translate(${px} ${py}) rotate(${p.rot + p.vr * t}) scale(1 ${Math.cos(t * p.flip).toFixed(2)})`);
+          p.p.setAttribute('opacity', t < 0.7 ? 1 : (1 - t) / 0.3);
+        }
+      });
+    } },
+
+    lightning: { name: 'Молния', run(L, x, y) {
+      const g = el('g', { 'pointer-events': 'none' }, L);
+      const bolt = (x0, y0, x1, y1, n) => {
+        let d = `M${x0} ${y0}`;
+        for (let i = 1; i < n; i++) {
+          const k = i / n;
+          d += `L${(x0 + (x1 - x0) * k + rnd(-9, 9)).toFixed(1)} ${(y0 + (y1 - y0) * k + rnd(-3, 3)).toFixed(1)}`;
+        }
+        return d + `L${x1} ${y1}`;
+      };
+      const flash = el('circle', { cx: x, cy: y, r: 30, fill: '#cfe8ff', opacity: 0.8 }, g);
+      const bolts = [];
+      const sx = x + rnd(-20, 20);
+      const main = bolt(sx, y - 110, x, y - 4, 9);
+      bolts.push(el('path', { d: main, fill: 'none', stroke: '#8ec5ff', 'stroke-width': 9, opacity: 0.6, 'stroke-linejoin': 'round' }, g));
+      bolts.push(el('path', { d: main, fill: 'none', stroke: '#ffffff', 'stroke-width': 3.2, 'stroke-linejoin': 'round' }, g));
+      for (let i = 0; i < 4; i++) {
+        const a = rnd(0, Math.PI * 2);
+        bolts.push(el('path', { d: bolt(x, y, x + Math.cos(a) * rnd(26, 40), y + Math.sin(a) * rnd(26, 40), 4), fill: 'none', stroke: '#bfe0ff', 'stroke-width': 1.6 }, g));
+      }
+      anim(g, 560, (t) => {
+        const on = t < 0.12 || (t > 0.2 && t < 0.34) || (t > 0.42 && t < 0.5);
+        const fade = 1 - t;
+        for (const b of bolts) b.setAttribute('opacity', on ? fade : fade * 0.15);
+        flash.setAttribute('opacity', on ? 0.7 * fade : 0.1 * fade);
+        flash.setAttribute('r', 26 + t * 18);
+      });
+    } },
+
+    hearts: { name: 'Сердечки', run(L, x, y) {
+      const g = el('g', { 'pointer-events': 'none' }, L);
+      const cols = ['#ff4d6d', '#ff8fa3', '#c9184a', '#ffb3c1'];
+      const hs = [];
+      for (let i = 0; i < 7; i++) hs.push({ p: el('path', { d: HEART, fill: cols[i % 4], stroke: '#fff', 'stroke-width': 0.6 }, g), dx: rnd(-34, 34), up: rnd(40, 70), s: rnd(0.8, 1.4), ph: rnd(0, 6) });
+      anim(g, 1000, (t, e) => {
+        for (const h of hs) {
+          const px = x + h.dx * e + Math.sin(t * 9 + h.ph) * 4, py = y - 6 - h.up * e;
+          const pop = t < 0.15 ? t / 0.15 : 1;
+          h.p.setAttribute('transform', `translate(${px} ${py}) scale(${h.s * pop})`);
+          h.p.setAttribute('opacity', t < 0.6 ? 1 : (1 - t) / 0.4);
+        }
+      });
+    } },
+
+    petals: { name: 'Лепестки', run(L, x, y) {
+      const g = el('g', { 'pointer-events': 'none' }, L);
+      const ps = [];
+      for (let i = 0; i < 10; i++) {
+        const ang = (Math.PI * 2 * i) / 10 + rnd(-0.3, 0.3);
+        ps.push({ p: el('ellipse', { rx: rnd(3.5, 5), ry: rnd(2, 2.8), fill: i % 2 ? '#ffc8dd' : '#ffafcc', stroke: '#f78fb3', 'stroke-width': 0.5 }, g), ang, d: rnd(26, 48), rot: rnd(0, 360), vr: rnd(-300, 300), sw: rnd(4, 8) });
+      }
+      anim(g, 1100, (t, e) => {
+        for (const p of ps) {
+          const px = x + Math.cos(p.ang) * (12 + e * p.d) + Math.sin(t * 8 + p.ang) * p.sw;
+          const py = y + Math.sin(p.ang) * (12 + e * p.d) * 0.7 + t * t * 30;
+          p.p.setAttribute('transform', `translate(${px} ${py}) rotate(${p.rot + p.vr * t})`);
+          p.p.setAttribute('opacity', t < 0.6 ? 1 : (1 - t) / 0.4);
+        }
+      });
+    } },
+
+    none: { name: 'Без эффекта', run() {} },
+  };
+  let fxId = FX[localStorage.getItem('nardy-fx')] ? localStorage.getItem('nardy-fx') : 'boom';
+  const landFx = (x, y) => FX[fxId].run($('layerFx'), x, y);
+
+  // ---------- Окно «Оформление» с превью ----------
+  const thumbCache = {};
+  let fxTimer = null;
+  function themeThumb(th, img) {
+    const key = th + (flipped ? '-r' : '');
+    if (thumbCache[key]) { img.src = thumbCache[key]; return; }
+    setTimeout(() => { // по одной, чтобы окно открылось сразу
+      thumbCache[key] = drawBoardCanvas(th, 0.42, 0.3).toDataURL('image/png');
+      img.src = thumbCache[key];
+    }, 0);
+  }
+  function fxPreview(id) {
+    const svg = document.createElementNS(SVG, 'svg');
+    svg.setAttribute('viewBox', '0 0 160 120');
+    svg.setAttribute('class', 'fxprev');
+    el('ellipse', { cx: 81, cy: 69, rx: 21, ry: 20, fill: 'rgba(0,0,0,0.35)' }, svg);
+    el('circle', { cx: 80, cy: 66, r: 21, fill: '#f1e7d2', stroke: '#b59a68', 'stroke-width': 2 }, svg);
+    el('circle', { cx: 80, cy: 66, r: 13, fill: 'none', stroke: '#d6c6a2', 'stroke-width': 1.5 }, svg);
+    el('g', { class: 'fxl' }, svg);
+    return svg;
+  }
+  function buildStyleModal() {
+    const tl = $('themeList'); tl.textContent = '';
+    for (const th in THEMES) {
+      const b = document.createElement('button');
+      b.className = 'pick' + (th === themeId ? ' sel' : '');
+      const img = document.createElement('img'); img.alt = THEMES[th].name;
+      const sp = document.createElement('span'); sp.textContent = THEMES[th].name;
+      b.append(img, sp); tl.append(b);
+      themeThumb(th, img);
+      b.onclick = () => {
+        themeId = th; localStorage.setItem('nardy-theme', th);
+        tl.querySelectorAll('.pick').forEach((x) => x.classList.toggle('sel', x === b));
+        drawStatic();
+      };
+    }
+    const fl = $('fxList'); fl.textContent = '';
+    for (const id in FX) {
+      const b = document.createElement('button');
+      b.className = 'pick' + (id === fxId ? ' sel' : '');
+      b.dataset.fx = id;
+      const sp = document.createElement('span'); sp.textContent = FX[id].name;
+      b.append(fxPreview(id), sp); fl.append(b);
+      b.onclick = () => {
+        fxId = id; localStorage.setItem('nardy-fx', id);
+        fl.querySelectorAll('.pick').forEach((x) => x.classList.toggle('sel', x === b));
+        FX[id].run(b.querySelector('.fxl'), 80, 66);
+      };
+    }
+    const loop = () => fl.querySelectorAll('.pick').forEach((b) => FX[b.dataset.fx].run(b.querySelector('.fxl'), 80, 66));
+    clearInterval(fxTimer);
+    loop(); fxTimer = setInterval(loop, 1400);
+  }
+  $('styleBtn').onclick = () => { buildStyleModal(); $('styleModal').classList.remove('hidden'); };
+  const closeStyle = () => { $('styleModal').classList.add('hidden'); clearInterval(fxTimer); fxTimer = null; };
+  $('styleClose').onclick = closeStyle;
+  $('styleModal').addEventListener('click', (e) => { if (e.target === $('styleModal')) closeStyle(); });
 
   // Кубики крутятся и подпрыгивают, потом показывают выпавшее
   async function animateRoll(g) {

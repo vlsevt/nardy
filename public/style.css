@@ -200,3 +200,21 @@ button.primary:hover:not(:disabled) { background: linear-gradient(180deg, #f6da9
 .win-overlay canvas { max-width: 96vw; filter: drop-shadow(0 20px 40px rgba(0,0,0,0.6)); }
 .win-label { margin-top: 12px; font-size: clamp(22px, 4vw, 44px); font-weight: 800; color: #ffe08a; text-shadow: 0 3px 12px #000; }
 @keyframes winIn { from { opacity: 0; transform: scale(0.92); } to { opacity: 1; transform: none; } }
+
+/* ---- Оформление: выбор доски и эффекта ---- */
+.style-card { width: min(720px, 94vw); gap: 10px; }
+.style-card h3 { margin: 6px 0 0; font-size: 16px; }
+.pick-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
+.pick {
+  background: #1c2a23; border: 2px solid #ffffff1a; border-radius: 12px; padding: 6px; cursor: pointer;
+  display: flex; flex-direction: column; align-items: center; gap: 5px; color: inherit; font: inherit;
+}
+.pick:hover { border-color: #ffffff55; }
+.pick.sel { border-color: #f4c95d; box-shadow: 0 0 0 2px #f4c95d55; }
+.pick img, .pick svg { width: 100%; aspect-ratio: 736 / 520; border-radius: 8px; display: block; background: #0d1512; }
+.pick svg.fxprev { aspect-ratio: 4 / 3; background: radial-gradient(circle at 50% 45%, #c79a62, #7a5230); }
+.pick span { font-size: 14px; }
+@media (orientation: landscape) and (max-height: 560px) {
+  .pick-grid { grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 6px; }
+  .style-card h3 { font-size: 14px; }
+}
