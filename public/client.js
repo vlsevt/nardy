@@ -29,10 +29,10 @@
       win: '/skins/ldpr/win.mp3', flag: '/skins/ldpr/flag.jpg', // флаг — картинка
     },
     new1: {
-      name: 'Новый набор', base: 'b', img: '/skins/new1.png',
+      name: 'Новый набор', base: 'b', img: '/skins/new1.png', sound: '/skins/new1.mp3',
       roll: '/skins/new1/roll.mp3',
-      // d4 и d5 — слоты: положите свои файлы в public/skins/new1/d4.mp3 и d5.mp3 (пока их нет — обычный звук хода)
-      doubles: [null, null, null, '/skins/new1/d4.mp3', '/skins/new1/d5.mp3', '/skins/new1/d6.mp3'],
+      // d5.mp3 — слот со своим файлом; по просьбе он играет на дубле 6-6, а d6.mp3 — на дубле 5-5
+      doubles: [1, 2, 3, 4, 6, 5].map((n) => `/skins/new1/d${n}.mp3`),
       win: '/skins/new1/win.mp3', winStream: true, // длинная музыка — играет потоком и стихает с новой партией
       // слот для флага при победе: положите картинку в public/skins/new1/flag.webp
       // (пока файла нет, при победе анимации флага не будет)
