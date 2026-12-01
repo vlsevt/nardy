@@ -28,6 +28,12 @@
       doubles: [1, 2, 3, 4, 5, 6].map((n) => `/skins/ldpr/d${n}.mp3`),
       win: '/skins/ldpr/win.mp3', flag: '/skins/ldpr/flag.jpg', // флаг — картинка
     },
+    new1: {
+      name: 'Новый набор', base: 'b', img: '/skins/new1.png',
+      // слот для флага при победе: положите картинку в public/skins/new1/flag.png
+      // (пока файла нет, при победе анимации флага не будет)
+      flag: '/skins/new1/flag.png',
+    },
   };
 
   const params = new URLSearchParams(location.search);
@@ -693,6 +699,8 @@
     const sk = SKINS[skinOf(winner)];
     if (sk.win) { loadSkinSound(sk.win); playUrl(sk.win) || setTimeout(() => playUrl(sk.win), 400); }
     if (!sk.flag) return;
+    const fimg = flagImages[sk.flag];
+    if (fimg && !(fimg.complete && fimg.naturalWidth)) return; // картинки флага нет — без анимации
     const ov = document.createElement('div');
     ov.className = 'win-overlay';
     const cv = document.createElement('canvas');

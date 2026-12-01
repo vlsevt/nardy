@@ -171,7 +171,7 @@ button.primary:hover:not(:disabled) { background: linear-gradient(180deg, #f6da9
 }
 .skin-card h2 { margin: 0 0 4px; font-size: 22px; }
 .skin-card p { margin: 0 0 14px; font-size: 13px; }
-.skin-list { display: grid; grid-template-columns: repeat(5, 1fr); gap: 10px; }
+.skin-list { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
 .skin {
   display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 12px 6px;
   border-radius: 14px; white-space: normal;
