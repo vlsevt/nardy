@@ -30,7 +30,9 @@
     },
     new1: {
       name: 'Новый набор', base: 'b', img: '/skins/new1.png',
-      doubles: [null, null, null, null, null, '/skins/new1/d6.mp3'],
+      roll: '/skins/new1/roll.mp3',
+      // d4 и d5 — слоты: положите свои файлы в public/skins/new1/d4.mp3 и d5.mp3 (пока их нет — обычный звук хода)
+      doubles: [null, null, null, '/skins/new1/d4.mp3', '/skins/new1/d5.mp3', '/skins/new1/d6.mp3'],
       win: '/skins/new1/win.mp3', winStream: true, // длинная музыка — играет потоком и стихает с новой партией
       // слот для флага при победе: положите картинку в public/skins/new1/flag.webp
       // (пока файла нет, при победе анимации флага не будет)
@@ -153,10 +155,10 @@
     const ctx = audio();
     if (!ctx || skinSounds[url]) return;
     skinSounds[url] = 'loading';
-    fetch(url).then((r) => r.arrayBuffer())
+    fetch(url).then((r) => { if (!r.ok) throw new Error('missing'); return r.arrayBuffer(); })
       .then((ab) => new Promise((res, rej) => ctx.decodeAudioData(ab, res, rej)))
       .then((buf) => { skinSounds[url] = buf; })
-      .catch(() => { delete skinSounds[url]; });
+      .catch((e) => { if (e && e.message === 'missing') skinSounds[url] = 'missing'; else delete skinSounds[url]; });
   }
   function loadMoveSounds() {
     for (const k in SKINS) {
@@ -171,7 +173,7 @@
     if (!ctx) return false;
     loadSkinSound(url);
     const buf = skinSounds[url];
-    if (!buf || buf === 'loading') return false;
+    if (!buf || buf === 'loading' || buf === 'missing') return false;
     const src = ctx.createBufferSource();
     src.buffer = buf;
     const g = ctx.createGain();
