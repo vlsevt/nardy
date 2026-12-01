@@ -30,9 +30,9 @@
     },
     new1: {
       name: 'Новый набор', base: 'b', img: '/skins/new1.png',
-      // слот для флага при победе: положите картинку в public/skins/new1/flag.png
+      // слот для флага при победе: положите картинку в public/skins/new1/flag.webp
       // (пока файла нет, при победе анимации флага не будет)
-      flag: '/skins/new1/flag.png',
+      flag: '/skins/new1/flag.webp',
     },
   };
 
