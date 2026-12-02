@@ -212,7 +212,7 @@ function startGame(s) {
   s.phase = 'roll';
 }
 
-const SKINS = ['white', 'black', 'putin', 'trump', 'ldpr', 'new1'];
+const SKINS = ['white', 'black', 'putin', 'trump', 'ldpr', 'new1', 'luka'];
 
 // Выбор фишек перед партией
 function startSkins(s) {

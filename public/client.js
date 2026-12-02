@@ -38,6 +38,13 @@
       // (пока файла нет, при победе анимации флага не будет)
       flag: '/skins/new1/flag.webp',
     },
+    luka: {
+      name: 'Лукашенко', base: 'w', img: '/skins/luka.png', sound: '/skins/luka.mp3',
+      roll: '/skins/luka/roll.mp3',
+      doubles: [1, 2, 3, 4, 5, 6].map((n) => `/skins/luka/d${n}.mp3`),
+      win: '/skins/luka/win.mp3', winStream: true,
+      flag: '/skins/luka/flag.jpg',
+    },
   };
 
   const params = new URLSearchParams(location.search);
